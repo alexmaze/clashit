@@ -1,0 +1,163 @@
+import Foundation
+
+public struct Proxy: Decodable, Sendable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public let type: String
+    public let all: [String]?
+    public let now: String?
+    public let udp: Bool?
+    public let alive: Bool?
+    public let hidden: Bool?
+    public let history: [Sample]?
+    public struct Sample: Decodable, Sendable { public let delay: Int }
+}
+
+public struct Statistics: Decodable, Sendable {
+    public let downloadTotal: Int64
+    public let uploadTotal: Int64
+    public let memory: Int64?
+    public internal(set) var connections: [Connection]?
+    public struct Connection: Decodable, Sendable, Identifiable {
+        public let id: String
+        public internal(set) var metadata: Metadata
+        public let chains: [String]?
+        public let rulePayload: String?
+        public let start: String?
+        public let rule: String?
+        public let download: Int64
+        public let upload: Int64
+    }
+    public struct Metadata: Decodable, Sendable {
+        public let host: String?
+        public let destinationIP: String?
+        public let destinationPort: String?
+        public let network: String?
+        public internal(set) var processPath: String?
+        public let sourceIP: String?
+        public let sourcePort: String?
+        public let type: String?
+        public internal(set) var process: String?
+    }
+}
+
+public enum Mode: String, CaseIterable, Sendable {
+    case rule, global, direct
+    public var title: String {
+        switch self {
+        case .rule: "规则"
+        case .global: "全局"
+        case .direct: "直连"
+        }
+    }
+}
+
+public struct Controller: Sendable {
+    private let base: URL
+    private let secret: String
+    private let session: URLSession
+
+    public init(port: Int, secret: String) {
+        base = URL(string: "http://127.0.0.1:\(port)")!
+        self.secret = secret
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.connectionProxyDictionary = [:]
+        config.timeoutIntervalForRequest = 8
+        session = URLSession(configuration: config)
+    }
+
+    func request(_ path: String, _ method: String = "GET", body: [String: String]? = nil, timeout: TimeInterval = 8)
+        async throws
+        -> Data
+    {
+        guard let url = URL(string: path, relativeTo: base) else { throw Problem("无效的控制地址。") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.httpMethod = method
+        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpBody = try JSONEncoder().encode(body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            struct Failure: Decodable, Sendable { let message: String }
+            throw APIError(
+                status: (response as? HTTPURLResponse)?.statusCode ?? 0,
+                detail: (try? JSONDecoder().decode(Failure.self, from: data))?.message ?? "Mihomo 请求失败。")
+        }
+        return data
+    }
+
+    func segment(_ name: String) -> String {
+        let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        return name.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+
+    public func version() async throws -> String {
+        struct Version: Decodable, Sendable { let version: String }
+        return try JSONDecoder().decode(Version.self, from: await request("/version")).version
+    }
+
+    public func mode() async throws -> Mode {
+        struct Config: Decodable, Sendable { let mode: String }
+        let config = try JSONDecoder().decode(Config.self, from: await request("/configs"))
+        return Mode(rawValue: config.mode.lowercased()) ?? .rule
+    }
+
+    public func changeMode(_ mode: Mode) async throws {
+        _ = try await request("/configs", "PATCH", body: ["mode": mode.rawValue])
+    }
+
+    public func proxies() async throws -> [String: Proxy] {
+        struct Result: Decodable, Sendable { let proxies: [String: Proxy] }
+        return try JSONDecoder().decode(Result.self, from: await request("/proxies")).proxies
+    }
+
+    public func select(group: String, name: String) async throws {
+        _ = try await request("/proxies/\(segment(group))", "PUT", body: ["name": name])
+    }
+
+    public func latency(_ name: String, test: ProbeTarget = .standard) async throws -> Int {
+        struct Delay: Decodable { let delay: Int }
+        let path =
+            "/proxies/\(segment(name))/delay?timeout=\(test.milliseconds)&url=\(segment(test.url.absoluteString))&expected=200-399"
+        let data = try await request(path, timeout: Double(test.milliseconds) / 1000 + 2)
+        let delay = try JSONDecoder().decode(Delay.self, from: data).delay
+        guard delay > 0 else { throw ProbeFailure.unknown }
+        return delay
+    }
+
+    public func rules() async throws -> [RouteRule] {
+        struct Result: Decodable { let rules: [RouteRule] }
+        return try JSONDecoder().decode(Result.self, from: await request("/rules")).rules
+    }
+
+    func replace(_ yaml: String) async throws {
+        _ = try await request("/configs?force=true", "PUT", body: ["payload": yaml])
+    }
+
+    public func statistics() async throws -> Statistics {
+        try JSONDecoder().decode(Statistics.self, from: await request("/connections"))
+    }
+
+    public func disconnect(_ id: String) async throws {
+        _ = try await request("/connections/\(segment(id))", "DELETE")
+    }
+}
+
+public struct RouteRule: Decodable, Identifiable, Sendable {
+    public var id: Int { index }
+    public let index: Int
+    public let type: String
+    public let payload: String
+    public let proxy: String
+    public let extra: Counters?
+    public struct Counters: Decodable, Sendable {
+        public let hitCount: Int?
+        public let missCount: Int?
+        public let hitAt: String?
+        public let disabled: Bool?
+    }
+}

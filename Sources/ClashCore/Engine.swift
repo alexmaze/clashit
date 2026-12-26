@@ -1,0 +1,219 @@
+import Darwin
+import Foundation
+import ProcessSupport
+
+private final class TunnelHealth: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = ""
+    var ready: Bool {
+        lock.withLock { buffer.contains("[TUN] Tun adapter listening at:") && buffer.contains("fd=3") }
+    }
+    func append(_ text: String) {
+        lock.withLock {
+            if !(buffer.contains("[TUN] Tun adapter listening at:") && buffer.contains("fd=3")) {
+                buffer = String((buffer + text).suffix(32768))
+            }
+        }
+    }
+}
+
+public enum Engine {
+    public static var defaultPath: String {
+        ["/opt/homebrew/bin/mihomo", "/usr/local/bin/mihomo", "/opt/local/bin/mihomo"]
+            .first(where: FileManager.default.isExecutableFile(atPath:)) ?? "/opt/homebrew/bin/mihomo"
+    }
+
+    public static func directory(_ url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+
+    // Only our versioned private workspace and exact runtime filenames qualify.
+    // Never follow provider symlinks or sweep an arbitrary imported directory.
+    public static func removeAbandonedRuntimeFiles(in directory: URL, known: Set<UUID>) {
+        let fm = FileManager.default
+        for revision in known {
+            let home = directory.appendingPathComponent("revisions").appendingPathComponent(revision.uuidString)
+            guard
+                home.resolvingSymlinksInPath().path
+                    == directory.resolvingSymlinksInPath().appendingPathComponent("revisions")
+                    .appendingPathComponent(revision.uuidString).path,
+                let files = try? fm.contentsOfDirectory(
+                    at: home, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            else { continue }
+            for file in files where file.lastPathComponent.hasPrefix("runtime-") && file.pathExtension == "yaml" {
+                let suffix = String(file.deletingPathExtension().lastPathComponent.dropFirst(8))
+                guard UUID(uuidString: suffix) != nil,
+                    let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                    values.isRegularFile == true, values.isSymbolicLink == false
+                else { continue }
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
+    public static func freePort(_ port: Int = 0) throws -> Int {
+        guard (0...65535).contains(port) else { throw Problem("端口超出范围。") }
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd != -1 else { throw Problem("无法创建本机套接字。") }
+        defer { close(fd) }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = UInt16(port).bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(addr.sin_len)
+        let ok = withUnsafeMutablePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0
+            }
+        }
+        guard ok else { throw Problem("无法使用本机端口 \(port)，请检查端口占用或在设置中更换。") }
+        return Int(UInt16(bigEndian: addr.sin_port))
+    }
+
+    public struct Launch: Sendable {
+        let origin: UUID
+        let revision: UUID?
+        let port: Int
+        let controller: Int
+        let secret: String
+        let tunnel: Bool
+        fileprivate let health: TunnelHealth
+        public let audit: ConfigurationAudit
+        public func reload(_ profile: Profile) async throws {
+            let result = try Configuration.compile(
+                profile, port: port, controller: controller, secret: secret, tunnel: tunnel)
+            try result.audit.requireReady()
+            guard profile.id == origin, profile.revision == revision,
+                result.audit.listener == audit.listener, result.audit.resolvers == audit.resolvers,
+                !audit.dynamicResources, !result.audit.dynamicResources
+            else {
+                throw Problem("监听或资源变化需要重新启动内核。")
+            }
+            try await api.replace(result.yaml)
+            try await checkListener()
+        }
+
+        public func checkListener() async throws {
+            guard process.isRunning else { throw Problem("内核进程已退出。") }
+            if let dns = audit.listener {
+                try await dns.verifyOwner(process.processIdentifier)
+            }
+        }
+
+        public func start() async throws -> String {
+            defer { try? FileManager.default.removeItem(at: file) }
+            try audit.listener?.checkVacant()
+            try child.launch()
+            for _ in 0..<150 {
+                guard process.isRunning else { throw Problem("内核提前退出，请查看日志。") }
+                if let version = try? await api.version(), Loopback.acceptsSOCKS(port: port),
+                    !tunnel || health.ready
+                {
+                    try await checkListener()
+                    return version
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw Problem("控制器或混合端口未就绪，请检查端口占用和日志。")
+        }
+
+        public let api: Controller
+        fileprivate let child: ChildProcess
+        public var process: Process { child.task }
+        public let file: URL
+
+        public func stop() {
+            child.stop()
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    public static func prepare(
+        profile: Profile, path: String, directory: URL, port: Int,
+        tunnelHandle: FileHandle? = nil,
+        log: @escaping @Sendable (String) -> Void
+    ) async throws -> Launch {
+        guard FileManager.default.isExecutableFile(atPath: path) else {
+            throw Problem("找不到可执行的 Mihomo，请在设置中选择内核路径。")
+        }
+        var control = try freePort()
+        while control == port { control = try freePort() }
+        let secret = UUID().uuidString
+        let result = try Configuration.compile(
+            profile, port: port, controller: control, secret: secret, tunnel: tunnelHandle != nil)
+        try result.audit.requireReady()
+        let yaml = result.yaml
+        let home =
+            profile.revision.map {
+                directory.appendingPathComponent("revisions").appendingPathComponent(
+                    $0.uuidString, isDirectory: true)
+            }
+            ?? directory.appendingPathComponent(profile.id.uuidString, isDirectory: true)
+        try self.directory(home)
+        guard
+            home.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(
+                directory.resolvingSymlinksInPath().standardizedFileURL.path + "/")
+        else {
+            throw Problem("配置目录已重定向，请检查本机缓存。")
+        }
+        let file = home.appendingPathComponent("runtime-\(UUID().uuidString).yaml")
+        guard
+            FileManager.default.createFile(
+                atPath: file.path, contents: Data(yaml.utf8),
+                attributes: [.posixPermissions: 0o600])
+        else {
+            throw Problem("无法创建临时运行配置。")
+        }
+        let health = TunnelHealth()
+        let monitoringTunnel = tunnelHandle != nil
+        func makeProcess(_ args: [String]) -> Process {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = ["-d", home.path, "-f", file.path] + args
+            process.currentDirectoryURL = home
+            process.standardInput = FileHandle.nullDevice
+            // The child remains unprivileged. Preserve the owner's utun socket on fd 3.
+            if args.isEmpty, let tunnelHandle {
+                process.executableURL = URL(fileURLWithPath: "/bin/sh")
+                process.standardInput = tunnelHandle
+                process.arguments =
+                    ["-c", #"exec 3<&0 </dev/null; exec "$@""#, "Clashit", path] + (process.arguments ?? [])
+            }
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty {
+                    handle.readabilityHandler = nil
+                    return
+                }
+                if monitoringTunnel { health.append(String(decoding: data, as: UTF8.self)) }
+                // Parser diagnostics may contain the entire YAML line, including credentials.
+                if args.isEmpty {
+                    log(String(decoding: data, as: UTF8.self).replacingOccurrences(of: secret, with: "***"))
+                }
+            }
+            return process
+        }
+        let check = makeProcess(["-t"])
+        do {
+            guard try await ChildProcess(check).run(timeout: 30) else {
+                throw Problem("Mihomo 未通过原文校验或校验超时。请检查字段类型、策略引用及资源依赖。")
+            }
+            try Task.checkCancellation()
+            return Launch(
+                origin: profile.id, revision: profile.revision, port: port, controller: control, secret: secret,
+                tunnel: tunnelHandle != nil, health: health, audit: result.audit,
+                api: Controller(port: control, secret: secret),
+                child: ChildProcess(makeProcess([])), file: file)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+}
