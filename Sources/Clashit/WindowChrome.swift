@@ -149,6 +149,12 @@ struct Sidebar: View {
                 }
                 SettingsLink { Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 26, height: 28) }
                     .buttonStyle(.plain).foregroundStyle(Ink.sub).help("设置 ⌘,")
+                    .overlay(alignment: .topTrailing) {
+                        if client.kernel.managed && (client.kernel.offered != nil || client.kernel.state.pending != nil) {
+                            Circle().fill(Ink.blue).frame(width: 7, height: 7).allowsHitTesting(false)
+                                .accessibilityLabel("有内核更新")
+                        }
+                    }
             }.padding(.horizontal, 6).padding(.vertical, 15)
         }
         .padding(.horizontal, 10)

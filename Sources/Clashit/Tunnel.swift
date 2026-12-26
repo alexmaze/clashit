@@ -208,6 +208,8 @@ extension Client {
             let cause = error
             channel.invalidate()
             forceStop()
+            // The outer kernel trial owns recovery. Never retry a failing candidate here.
+            if kernel.state.trial != nil { throw cause }
             do {
                 try await restart(original)
                 try resumeProxy(token, adapter: adapter)

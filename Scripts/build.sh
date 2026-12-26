@@ -9,6 +9,8 @@ bin="$(swift build --scratch-path "$scratch" -c "$config" --show-bin-path)"
 app="${CLASHIT_APP:-$PWD/dist/Clashit.app}"
 identity="${CLASHIT_SIGN_IDENTITY:--}"
 mkdir -p "$app/Contents/"{MacOS,Resources,Library/LaunchDaemons}
+Scripts/prepare-mihomo.sh "$(lipo -archs "$bin/Clashit")" "$app/Contents"
+codesign --force --options runtime --sign "$identity" --identifier app.clashit.macos.mihomo "$app/Contents/MacOS/mihomo"
 cp "$bin/ClashitTunnel" "$app/Contents/MacOS/"
 cp Resources/app.clashit.macos.tunnel.plist "$app/Contents/Library/LaunchDaemons/"
 codesign --force --options runtime --sign "$identity" --identifier app.clashit.macos.tunnel "$app/Contents/MacOS/ClashitTunnel"

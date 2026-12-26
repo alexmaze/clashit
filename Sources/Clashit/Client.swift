@@ -83,9 +83,12 @@ struct LogEntry: Identifiable {
     private var probeFlow: Loopback.Flow?
     var batch: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
-    var path = UserDefaults.standard.string(forKey: "binary") ?? Engine.defaultPath {
-        didSet { UserDefaults.standard.set(path, forKey: "binary") }
-    }
+    let kernel: KernelManager
+    let updater: KernelUpdater
+    var kernelTask: Task<Void, Never>?
+    var nextKernelAttempt = Date.distantPast
+    var path: String { kernel.path }
+    var kernelChoice = false
     var port = UserDefaults.standard.object(forKey: "port") as? Int ?? ((try? Engine.freePort(7890)) ?? 17890) {
         didSet { UserDefaults.standard.set(port, forKey: "port") }
     }
@@ -192,9 +195,13 @@ struct LogEntry: Identifiable {
 
     init(
         directory: URL = URL.applicationSupportDirectory.appendingPathComponent("Clashit", isDirectory: true),
-        storage: ProfileStore? = nil, localPort: Int? = nil
+        storage: ProfileStore? = nil, localPort: Int? = nil, kernelStore: KernelStore? = nil,
+        updater: KernelUpdater = KernelUpdater(), backgroundUpdates: Bool = false
     ) {
         self.directory = directory
+        self.updater = updater
+        kernel = KernelManager(store: kernelStore ?? .application(directory: directory),
+            legacyPath: UserDefaults.standard.string(forKey: "binary"))
         history = HistoryStore(directory: directory)
         store = storage ?? ProfileStore(directory: directory)
         if let localPort { port = localPort }
@@ -217,12 +224,14 @@ struct LogEntry: Identifiable {
             canSave = false
             report(error)
         }
+        if backgroundUpdates { checkKernel() }
         Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard let self else { return }
                 self.history.prune()
                 self.checkSubscriptions()
+                if backgroundUpdates { self.checkKernel() }
             }
         }
     }
@@ -280,7 +289,7 @@ struct LogEntry: Identifiable {
         if running {
             do { try stop() } catch { report(error) }
         } else {
-            job("正在启动") { try await self.start() }
+            job("正在启动") { try await self.startRequested() }
         }
     }
 
@@ -312,7 +321,7 @@ struct LogEntry: Identifiable {
             started = Date()
             ledger = Ledger()
             network.core = Meter()
-            monitor = Task { await self.poll(item) }
+            if kernel.state.trial == nil { startMonitor(item) }
         } catch {
             forceStop()
             throw error
@@ -336,6 +345,7 @@ struct LogEntry: Identifiable {
         launch?.stop()
         history.flush()
         launch = nil
+        version = ""
         started = nil
         stats = nil
         network.showCore = false
@@ -374,6 +384,10 @@ struct LogEntry: Identifiable {
         self.rules = result.2 ?? []
     }
 
+    func startMonitor(_ item: Engine.Launch) {
+        monitor = Task { await self.poll(item) }
+    }
+
     private func poll(_ item: Engine.Launch) async {
         var errors = 0
         var tick = 0
@@ -396,7 +410,7 @@ struct LogEntry: Identifiable {
                 if tick % 4 == 0 && page == .rules && !busy { await updateRules(item) }
                 errors = 0
             } catch {
-                if Task.isCancelled { return }
+                if Task.isCancelled || launch?.process !== item.process { return }
                 if !busy { errors += 1 }
                 if !item.process.isRunning || errors >= 3 {
                     do {

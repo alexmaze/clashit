@@ -13,13 +13,14 @@ import SwiftUI
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    let client = Client()
+    let client = Client(backgroundUpdates: true)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.applicationIconImage = ClashitIcon.image
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        client.kernelTask?.cancel()
         do {
             try client.stop()
             return .terminateNow
@@ -132,25 +133,7 @@ struct Preferences: View {
                 Text("跟随概览中选择的数据源。").font(.callout).foregroundStyle(.secondary)
             }
             TunnelSettings(client: client)
-            Section("本机内核") {
-                HStack {
-                    TextField("可执行文件", text: $client.path)
-                    Button("选择…") {
-                        let panel = NSOpenPanel()
-                        if panel.runModal() == .OK, let url = panel.url { client.path = url.path }
-                    }
-                }
-                TextField("混合端口", value: $client.port, format: .number.grouping(.never))
-                HStack {
-                    Button("使用默认值") {
-                        client.path = Engine.defaultPath
-                        client.port = 7890
-                    }
-                    Button("选择空闲端口") {
-                        do { client.port = try Engine.freePort() } catch { client.report(error) }
-                    }
-                }
-            }.disabled(client.running || client.busy)
+            KernelSettingsView(client: client)
             Section {
                 Text("只监听 127.0.0.1。停止内核后可以修改路径和端口。开启系统代理会更改当前网络的 HTTP、HTTPS 和 SOCKS 设置，停止或退出时会尝试恢复。")
                     .font(.callout).foregroundStyle(.secondary)

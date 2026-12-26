@@ -104,6 +104,15 @@ public enum Engine {
             }
         }
 
+        public func checkReadiness() async throws -> String {
+            let version = try await api.version()
+            guard Loopback.acceptsSOCKS(port: port), !tunnel || health.ready else {
+                throw Problem("混合端口或 TUN 未就绪。")
+            }
+            try await checkListener()
+            return version
+        }
+
         public func start() async throws -> String {
             defer { try? FileManager.default.removeItem(at: file) }
             try audit.listener?.checkVacant()

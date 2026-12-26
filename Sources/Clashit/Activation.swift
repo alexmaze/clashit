@@ -20,10 +20,12 @@ extension Client {
 
     // Run -t with the same renderer but a disposable home. No bind, no
     // controller reload, and no mutation of either revision's live cache.
-    func preflight(_ profile: Profile) async throws {
+    func preflight(_ profile: Profile, executable: String? = nil) async throws {
         let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let item = try await Engine.prepare(profile: profile, path: path, directory: dir, port: port) { _ in }
+        let file: String
+        if let executable { file = executable } else { file = try await kernel.verifiedPath() }
+        let item = try await Engine.prepare(profile: profile, path: file, directory: dir, port: port) { _ in }
         item.stop()
         if tunnel.active { try Configuration.audit(profile, port: port, tunnel: true).requireReady() }
         if let listener = item.audit.listener, launch?.audit.listener?.address != listener.address {
@@ -161,7 +163,7 @@ extension Client {
         }
     }
 
-    private func startChecked(
+    func startChecked(
         mode desired: Mode, selections: [String: String], proxyToken: SystemProxy.ResumeToken?,
         restoreTunnel: Bool, origin: Adapter
     ) async throws {

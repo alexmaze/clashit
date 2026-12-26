@@ -87,4 +87,7 @@ func previewAppearance() async throws {
     client.page = .connections
     try await save(AlpineWindow(client: client), "Empty.png", size, night: false)
     try await save(Preferences(client: client), "Appearance.png", NSSize(width: 520, height: 640), night: true)
+    try await save(
+        Form { KernelSettingsView(client: client) }.formStyle(.grouped),
+        "Kernel.png", NSSize(width: 520, height: 360), night: false)
 }

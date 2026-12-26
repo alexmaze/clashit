@@ -68,7 +68,8 @@ enum TunnelVerification {
         defer {
             if !client.proxy.hasBackup { try? FileManager.default.removeItem(at: dir) }
         }
-        guard client.builtIn, client.path == Engine.defaultPath, client.canSave else {
+        guard client.builtIn, client.kernel.managed, client.kernel.selected.bundled,
+            client.kernel.store.bundledURL == Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/mihomo"), client.canSave else {
             throw Problem("需要默认内核和内置直连配置。")
         }
         do {

@@ -13,6 +13,14 @@
 - 「请求查看器」支持关键字、协议、进程和策略组合筛选。批量断开只处理确认前记录下来的活动连接。CSV 仅保留状态、协议、单次导出代号和字节数。
 - 「流量统计」按配置展示今天、近 7 天、本月或近 30 天的数据。总量来自 Mihomo 计数器，排行来自连接快照，短连接可能遗漏。总量不包含未经过该内核的网卡流量。应用在本机工作目录的 traffic.sqlite3 保存小时级汇总，包含进程名、策略名和域名，不保存单条请求、完整 URL 或正文。数据库未单独加密。默认保留今天和此前 29 个本地自然日。可在流量页清除所有配置的历史。
 
+### Mihomo 内核管理
+
+- 在「设置 → 本机内核」选择「Clashit 托管」或「外部内核」。首次安装和旧版首次迁移默认使用托管模式。旧路径保留，停机后可切回。外部模式由用户维护，不会触发托管版本的检查、下载或替换。
+- 托管模式随应用提供可离线使用的 Mihomo。运行期间默认每 24 小时检查一次 [Mihomo 官方正式版](https://github.com/MetaCubeX/mihomo/releases)。可关闭自动检查，或随时点击「检查更新」。齿轮上的蓝点表示发现新版或已有待应用版本。
+- 点击「一键升级」后才下载。客户端按 CPU 架构选择压缩包，核对 GitHub 发布摘要和本机可执行文件，再预检配置。运行时可选「立即重启并应用」或「下次启动时应用」。延后更新只在手动开启内核时生效，切换 TUN、试用配置或回环实测继续用原版本。可取消待应用版本。
+- 立即应用会中断现有连接，客户端尝试恢复模式、节点和原来的接管方式。试用期间本机内核启动失败、异常退出或未就绪会尝试恢复原版。使用已选配置时，本机检查成功后会通过当前 HTTP 代理复测网络诊断目标。外网超时不触发自动回滚，必要时在「切换到保留版本」中手动回退。回退后暂停提醒已回退的版本，仍可手动检查。换网或系统代理被其他程序改变时，请核对接管状态。
+- 下载版本保存在 `~/Library/Application Support/Clashit/Kernels/`。保留当前版、上一可用版和包内内核，切换期间另保留候选文件。回退内核不更改订阅与配置历史。详情见[内核验收清单](docs/Kernel-Acceptance.md)。
+
 ### TUN 智能接管
 
 请使用安装到「应用程序」的 Clashit.app。仅使用普通代理无需 TUN 服务。可在「设置 → TUN 智能接管」单独注册辅助服务，也可运行内核后从概览或菜单栏开启 TUN。注册本身不切换代理或路由。
@@ -77,22 +85,21 @@
 
 [运行配置生成](Sources/ClashCore/RuntimePlan.swift) 统一处理客户端管理项、规则顺序和 DNS 依赖。控制接口使用独立端口和随机密钥。明文运行文件权限为 0600，就绪或失败时移除。启动时清理已知版本目录中遗留的临时运行文件。外部资源缓存、导入源文件和流量统计不属于加密配置库。内核自行下载的动态集合不随历史版本恢复。事件日志可能含地址或路径。只导入可信配置。
 
-当前没有 MITM 解密、远程控制、自动导入外部相对路径文件或 Base64 节点列表转换。没有捆绑或分发 Mihomo。
+当前没有 MITM 解密、远程控制、自动导入外部相对路径文件或 Base64 节点列表转换。
 
 ## 构建与验证
 
-需要 Swift 6 工具链。首次构建由 SwiftPM 获取锁定版本的 Yams。默认从 Homebrew 或 MacPorts 路径发现 Mihomo。
+需要 Swift 6 工具链。首次构建由 SwiftPM 获取锁定版本的 Yams。打包脚本按 [版本锁](Resources/Mihomo.lock.json) 下载并校验当前构建架构的内核。首次打包需要联网或预先将对应的 .gz 放在 `.build/mihomo/` 或 `CLASHIT_KERNEL_CACHE` 指定的目录。直接用 SwiftPM 运行未打包的开发版本时，仍使用本机 Homebrew 或 MacPorts 路径。
 
 ```sh
-# 缺少内核时安装
-brew install mihomo
-
 swift test
 Scripts/build.sh
 open dist/Clashit.app
 ```
 
 `Scripts/build.sh debug` 构建调试版。默认使用本机架构临时签名，未做 Developer ID 签名或公证。可用 CLASHIT_SIGN_IDENTITY 指定钥匙串里的签名身份，用 CLASHIT_APP 指定构建输出的 .app 路径。可以使用 Xcode 打开 Package.swift。
+
+内置的 [Mihomo](https://github.com/MetaCubeX/mihomo) 由 MetaCubeX 及贡献者开发，随包附带 [GPLv3 许可](Resources/Mihomo-LICENSE)、版本清单和来源说明。当前锁定版本的[源码包](https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.36.tar.gz)和[构建流程](https://github.com/MetaCubeX/mihomo/tree/v1.19.36/.github/workflows)与二进制对应。发布新版时同步更新这些链接并在分发处提供对应源码与构建材料。
 
 - [ClashCore](Sources/ClashCore) 包含 HTTP 控制器、子进程、回环探测、系统代理、配置库、计量与归因。使用 Swift 6 并发检查。
 - [Clashit](Sources/Clashit) 通过主线程可观察模型协调窗口与菜单栏。网络采集独立于内核运行周期。策略测试为可取消的有界任务组。

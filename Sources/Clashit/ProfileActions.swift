@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 extension Client {
     func prepare(_ profile: Profile, tunnelHandle: FileHandle? = nil) async throws -> Engine.Launch {
         try await Engine.prepare(
-            profile: profile, path: path, directory: directory, port: port, tunnelHandle: tunnelHandle
+            profile: profile, path: try await kernel.verifiedPath(), directory: directory, port: port, tunnelHandle: tunnelHandle
         ) {
             [weak self] text in
             Task { @MainActor in self?.append(text) }
