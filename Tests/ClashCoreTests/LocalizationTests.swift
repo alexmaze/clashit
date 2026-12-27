@@ -3,17 +3,16 @@ import ClashL10n
 import Foundation
 import Testing
 
-private func loadStrings(lproj: String) throws -> [String: String] {
-    let root = Localization.shared.bundleRoot
-    let url = try #require(root.url(forResource: "Localizable", withExtension: "strings", subdirectory: "\(lproj).lproj"))
+private func loadStrings(language: AppLanguage) throws -> [String: String] {
+    let bundle = Localization.shared.bundle(for: language)
+    let url = try #require(bundle.url(forResource: "Localizable", withExtension: "strings"))
     let data = try Data(contentsOf: url)
     return try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String])
 }
 
-private func loadStringsDict(lproj: String) throws -> [String: Any] {
-    let root = Localization.shared.bundleRoot
-    let url = try #require(
-        root.url(forResource: "Localizable", withExtension: "stringsdict", subdirectory: "\(lproj).lproj"))
+private func loadStringsDict(language: AppLanguage) throws -> [String: Any] {
+    let bundle = Localization.shared.bundle(for: language)
+    let url = try #require(bundle.url(forResource: "Localizable", withExtension: "stringsdict"))
     let data = try Data(contentsOf: url)
     return try #require(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
 }
@@ -45,8 +44,10 @@ private func placeholderSignature(in format: String) -> [String] {
 }
 
 @Test func localizationCatalogsHaveCompleteKeyAndPlaceholderParity() throws {
-    let en = try loadStrings(lproj: "en")
-    let zh = try loadStrings(lproj: "zh-Hans")
+    #expect(Localization.shared.bundle(for: .en).bundleURL != Localization.shared.bundle(for: .zhHans).bundleURL)
+
+    let en = try loadStrings(language: .en)
+    let zh = try loadStrings(language: .zhHans)
 
     let enKeys = Set(en.keys)
     let zhKeys = Set(zh.keys)
@@ -62,9 +63,25 @@ private func placeholderSignature(in format: String) -> [String] {
         #expect(enSig == zhSig, "Placeholder mismatch for \(key): en=\(enSig) zh-Hans=\(zhSig)")
     }
 
-    let enDict = try loadStringsDict(lproj: "en")
-    let zhDict = try loadStringsDict(lproj: "zh-Hans")
+    let enDict = try loadStringsDict(language: .en)
+    let zhDict = try loadStringsDict(language: .zhHans)
     #expect(Set(enDict.keys) == Set(zhDict.keys))
+}
+
+@Test func loadLprojHandlesLowercasedSwiftPMLocalizations() throws {
+    let fm = FileManager.default
+    let rootURL = URL.temporaryDirectory.appendingPathComponent("lproj-case-\(UUID().uuidString).bundle", isDirectory: true)
+    defer { try? fm.removeItem(at: rootURL) }
+    try fm.createDirectory(at: rootURL.appendingPathComponent("en.lproj"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: rootURL.appendingPathComponent("zh-hans.lproj"), withIntermediateDirectories: true)
+    try "\"hello\" = \"Hello\";\n".write(
+        to: rootURL.appendingPathComponent("en.lproj/Localizable.strings"), atomically: true, encoding: .utf8)
+    try "\"hello\" = \"你好\";\n".write(
+        to: rootURL.appendingPathComponent("zh-hans.lproj/Localizable.strings"), atomically: true, encoding: .utf8)
+
+    let root = try #require(Bundle(url: rootURL))
+    let zh = try #require(Localization.loadLproj("zh-Hans", in: root))
+    #expect(zh.localizedString(forKey: "hello", value: nil, table: "Localizable") == "你好")
 }
 
 @Test func languageFallbackResolution() {

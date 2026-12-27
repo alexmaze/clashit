@@ -96,15 +96,20 @@ public final class Localization: @unchecked Sendable, Observable {
     }
 
     private static func loadPluralKeys(in root: Bundle) -> Set<String> {
-        guard let url = root.url(forResource: "Localizable", withExtension: "stringsdict", subdirectory: "en.lproj"),
+        guard let enBundle = loadLproj("en", in: root),
+            let url = enBundle.url(forResource: "Localizable", withExtension: "stringsdict"),
             let data = try? Data(contentsOf: url),
             let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return [] }
         return Set(dict.keys)
     }
 
+    private static func hasCatalog(in bundle: Bundle) -> Bool {
+        loadLproj("en", in: bundle)?.url(forResource: "Localizable", withExtension: "strings") != nil
+    }
+
     private static func discoverResourceRoot() -> Bundle {
-        if Bundle.main.path(forResource: "en", ofType: "lproj") != nil {
+        if hasCatalog(in: Bundle.main) {
             return Bundle.main
         }
         // When running ClashitTunnel inside Clashit.app/Contents/MacOS/ClashitTunnel,
@@ -113,7 +118,7 @@ public final class Localization: @unchecked Sendable, Observable {
             let appURL = exec.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             if appURL.pathExtension == "app",
                 let appBundle = Bundle(url: appURL),
-                appBundle.path(forResource: "en", ofType: "lproj") != nil
+                hasCatalog(in: appBundle)
             {
                 return appBundle
             }
@@ -121,9 +126,31 @@ public final class Localization: @unchecked Sendable, Observable {
         return Bundle.module
     }
 
-    private static func loadLproj(_ name: String, in root: Bundle) -> Bundle? {
-        guard let path = root.path(forResource: name, ofType: "lproj") else { return nil }
-        return Bundle(path: path)
+    public static func loadLproj(_ name: String, in root: Bundle) -> Bundle? {
+        // SwiftPM 6.0/6.1 (Xcode 16) lowercases .lproj directory names (e.g. `zh-hans.lproj`),
+        // while `Bundle.path(forResource:ofType:)` matches `.lproj` names case-sensitively.
+        var candidates = [name]
+        let lower = name.lowercased()
+        if lower != name { candidates.append(lower) }
+        for loc in root.localizations where loc.caseInsensitiveCompare(name) == .orderedSame {
+            if !candidates.contains(loc) { candidates.append(loc) }
+        }
+        for candidate in candidates {
+            if let path = root.path(forResource: candidate, ofType: "lproj"),
+                let bundle = Bundle(path: path)
+            {
+                return bundle
+            }
+        }
+        for candidate in candidates {
+            if let url = root.url(
+                forResource: "Localizable", withExtension: "strings", subdirectory: "\(candidate).lproj"),
+                let bundle = Bundle(url: url.deletingLastPathComponent())
+            {
+                return bundle
+            }
+        }
+        return nil
     }
 
     /// Expose the resolved root bundle for unit tests verifying parity across `.lproj` catalogs.
