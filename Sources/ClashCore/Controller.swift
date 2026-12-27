@@ -41,6 +41,19 @@ public struct Statistics: Decodable, Sendable {
     }
 }
 
+public enum LogLevel: String, CaseIterable, Sendable {
+    case silent, error, warning, info, debug
+    public var title: String {
+        switch self {
+        case .silent: "静默"
+        case .error: "错误"
+        case .warning: "警告"
+        case .info: "信息"
+        case .debug: "调试"
+        }
+    }
+}
+
 public enum Mode: String, CaseIterable, Sendable {
     case rule, global, direct
     public var title: String {
@@ -67,6 +80,10 @@ public struct Controller: Sendable {
         session = URLSession(configuration: config)
     }
 
+    public func invalidate() {
+        session.invalidateAndCancel()
+    }
+
     func request(_ path: String, _ method: String = "GET", body: [String: String]? = nil, timeout: TimeInterval = 8)
         async throws
         -> Data
@@ -90,9 +107,18 @@ public struct Controller: Sendable {
         return data
     }
 
+    private static let rfc3986Unreserved = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
     func segment(_ name: String) -> String {
-        let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
-        return name.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        name.addingPercentEncoding(withAllowedCharacters: Self.rfc3986Unreserved) ?? ""
+    }
+
+    func validatedSegment(_ name: String) throws -> String {
+        guard !name.isEmpty, name != ".", name != ".." else {
+            throw Problem("无效的目标名称。")
+        }
+        return segment(name)
     }
 
     public func version() async throws -> String {
@@ -110,19 +136,32 @@ public struct Controller: Sendable {
         _ = try await request("/configs", "PATCH", body: ["mode": mode.rawValue])
     }
 
+    public func logLevel() async throws -> LogLevel {
+        struct Config: Decodable, Sendable {
+            let level: String?
+            enum CodingKeys: String, CodingKey { case level = "log-level" }
+        }
+        let config = try JSONDecoder().decode(Config.self, from: await request("/configs"))
+        return config.level.flatMap { LogLevel(rawValue: $0.lowercased()) } ?? .info
+    }
+
+    public func changeLogLevel(_ level: LogLevel) async throws {
+        _ = try await request("/configs", "PATCH", body: ["log-level": level.rawValue])
+    }
+
     public func proxies() async throws -> [String: Proxy] {
         struct Result: Decodable, Sendable { let proxies: [String: Proxy] }
         return try JSONDecoder().decode(Result.self, from: await request("/proxies")).proxies
     }
 
     public func select(group: String, name: String) async throws {
-        _ = try await request("/proxies/\(segment(group))", "PUT", body: ["name": name])
+        _ = try await request("/proxies/\(try validatedSegment(group))", "PUT", body: ["name": name])
     }
 
     public func latency(_ name: String, test: ProbeTarget = .standard) async throws -> Int {
         struct Delay: Decodable { let delay: Int }
         let path =
-            "/proxies/\(segment(name))/delay?timeout=\(test.milliseconds)&url=\(segment(test.url.absoluteString))&expected=200-399"
+            "/proxies/\(try validatedSegment(name))/delay?timeout=\(test.milliseconds)&url=\(segment(test.url.absoluteString))&expected=200-399"
         let data = try await request(path, timeout: Double(test.milliseconds) / 1000 + 2)
         let delay = try JSONDecoder().decode(Delay.self, from: data).delay
         guard delay > 0 else { throw ProbeFailure.unknown }
@@ -143,7 +182,11 @@ public struct Controller: Sendable {
     }
 
     public func disconnect(_ id: String) async throws {
-        _ = try await request("/connections/\(segment(id))", "DELETE")
+        _ = try await request("/connections/\(try validatedSegment(id))", "DELETE")
+    }
+
+    public func disconnectAll() async throws {
+        _ = try await request("/connections", "DELETE")
     }
 }
 

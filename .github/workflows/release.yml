@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.5.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release (macOS arm64)
+    runs-on: macos-15
+    env:
+      KEYCHAIN_PATH: ${{ runner.temp }}/clashit-signing.keychain-db
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate release tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release tag '$tag'. Expected format: vMAJOR.MINOR.PATCH (e.g. v0.5.1)." >&2
+            exit 1
+          fi
+          version="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=Clashit-${tag}-arm64.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Mihomo kernel archive
+        uses: actions/cache@v4
+        with:
+          path: .build/mihomo
+          key: mihomo-${{ runner.arch }}-${{ hashFiles('Resources/Mihomo.lock.json') }}
+
+      - name: Run Swift tests
+        run: swift test
+
+      - name: Configure signing identity (optional Developer ID)
+        id: signing
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -n "$APPLE_CERTIFICATE_P12" && -n "$APPLE_CERTIFICATE_PASSWORD" && -n "$APPLE_SIGN_IDENTITY" ]]; then
+            echo "Developer ID secrets detected; importing signing certificate."
+            keychain_pass="$(uuidgen)"
+            cert_file="${RUNNER_TEMP}/certificate.p12"
+            printf '%s' "$APPLE_CERTIFICATE_P12" | base64 --decode > "$cert_file"
+            security create-keychain -p "$keychain_pass" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$keychain_pass" "$KEYCHAIN_PATH"
+            security import "$cert_file" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security set-key-partition-list -S apple-tool:,apple: -k "$keychain_pass" "$KEYCHAIN_PATH"
+            security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+            rm -f "$cert_file"
+            echo "identity=$APPLE_SIGN_IDENTITY" >> "$GITHUB_OUTPUT"
+            echo "team_id=$APPLE_TEAM_ID" >> "$GITHUB_OUTPUT"
+            echo "mode=developer-id" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Developer ID secrets configured; falling back to ad-hoc signing (-)."
+            echo "identity=-" >> "$GITHUB_OUTPUT"
+            echo "team_id=" >> "$GITHUB_OUTPUT"
+            echo "mode=ad-hoc" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Clashit.app
+        env:
+          CLASHIT_VERSION: ${{ steps.meta.outputs.version }}
+          CLASHIT_BUILD: ${{ github.run_number }}
+          CLASHIT_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          CLASHIT_TEAM_ID: ${{ steps.signing.outputs.team_id }}
+          CLASHIT_RELEASE_REPO: ${{ github.repository }}
+        run: |
+          chmod +x Scripts/build.sh Scripts/prepare-mihomo.sh
+          Scripts/build.sh
+          codesign --verify --deep --strict dist/Clashit.app
+          plutil -p dist/Clashit.app/Contents/Info.plist
+
+      - name: Verify packaged offline startup
+        env:
+          CLASHIT_TEST_APP: ${{ github.workspace }}/dist/Clashit.app
+        run: swift test --filter kernelPackagedOfflineStartup
+
+      - name: Package zip archive
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent dist/Clashit.app "dist/${{ steps.meta.outputs.archive }}"
+
+      - name: Notarize and staple (optional)
+        id: notarize
+        if: steps.signing.outputs.mode == 'developer-id'
+        env:
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          if [[ -n "$APPLE_NOTARY_KEY" && -n "$APPLE_NOTARY_KEY_ID" && -n "$APPLE_NOTARY_ISSUER" ]]; then
+            key_file="${RUNNER_TEMP}/AuthKey.p8"
+            printf '%s' "$APPLE_NOTARY_KEY" | base64 --decode > "$key_file"
+            xcrun notarytool submit "dist/${{ steps.meta.outputs.archive }}" \
+              --key "$key_file" \
+              --key-id "$APPLE_NOTARY_KEY_ID" \
+              --issuer "$APPLE_NOTARY_ISSUER" \
+              --wait
+            rm -f "$key_file"
+            xcrun stapler staple dist/Clashit.app
+            xcrun stapler validate dist/Clashit.app
+            rm -f "dist/${{ steps.meta.outputs.archive }}"
+            ditto -c -k --sequesterRsrc --keepParent dist/Clashit.app "dist/${{ steps.meta.outputs.archive }}"
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Notarization secrets not configured; skipping notarization."
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd dist && shasum -a 256 "${{ steps.meta.outputs.archive }}" > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          if [[ -f "$KEYCHAIN_PATH" ]]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.meta.outputs.tag }}"
+          archive="dist/${{ steps.meta.outputs.archive }}"
+          if [[ "${{ steps.notarize.outputs.notarized }}" == "true" ]]; then
+            sign_note="Signed with Apple Developer ID and notarized."
+          elif [[ "${{ steps.signing.outputs.mode }}" == "developer-id" ]]; then
+            sign_note="Signed with Apple Developer ID (not notarized)."
+          else
+            sign_note="Ad-hoc signed build (Apple Silicon / arm64). After replacing Clashit.app, macOS may ask to re-approve Keychain access or the TUN helper."
+          fi
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          printf '### Installation & Verification\n\n- Architecture: **Apple Silicon (arm64)**\n- Signing: %s\n- SHA-256: see `SHA256SUMS.txt` (verified automatically by Clashit built-in updater)\n' "$sign_note" > "$notes_file"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$archive" dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$tag" "$archive" dist/SHA256SUMS.txt \
+              --title "Clashit ${tag}" \
+              --notes-file "$notes_file" \
+              --generate-notes
+          fi

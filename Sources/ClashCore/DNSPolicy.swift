@@ -86,8 +86,8 @@ extension Configuration {
                         let name = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
                         ["localhost", "127.0.0.1", "::1", "0.0.0.0", "::"].contains(name)
                     else { continue }
-                    let proto = url.scheme ?? "udp"
-                    let p = url.port ?? (["tcp", "udp"].contains(proto) ? 53 : (proto == "https" ? 443 : 853))
+                    let proto = (url.scheme ?? "udp").lowercased()
+                    let p = url.port ?? (["tcp", "udp"].contains(proto) ? 53 : (["https", "h3"].contains(proto) ? 443 : 853))
                     let field = "dns." + key
                     guard p == listenPort else {
                         guard ["tcp", "udp"].contains(proto), name == "127.0.0.1" || name == "::1",
@@ -122,13 +122,15 @@ extension Configuration {
         }
         if selfReferences > 0 && dns["enhanced-mode"]?.string == "fake-ip" {
             audit.fakeRange = dns["fake-ip-range"]?.string ?? "198.18.0.1/16"
+            let udpProtocols: Set<String> = ["hysteria", "hysteria2", "tuic", "wireguard", "mieru"]
             for node in root["proxies"]?.sequence ?? [] {
                 guard let name = node["name"]?.string, let address = node["server"]?.string,
                     let port = node["port"]?.int ?? node["port"]?.string.flatMap(Int.init),
                     (1...65535).contains(port),
                     IPv4Address(address) == nil, IPv6Address(address) == nil
                 else { continue }
-                audit.serverPorts[name] = port
+                let kind = node["type"]?.string?.lowercased() ?? ""
+                audit.serverPeers[name] = PeerExpectation(port: port, udp: udpProtocols.contains(kind))
             }
             audit.note("dns.fake-ip-filter", .original, "使用 Fake-IP。需验证节点域名能实际拨号，不会自动改写过滤规则。")
         }

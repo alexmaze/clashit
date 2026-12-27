@@ -1,5 +1,6 @@
 import ClashCore
 import Foundation
+import TunnelKit
 
 extension Adapter {
     var identity: String { ([name, ip, router] + dns).joined(separator: "|") }
@@ -120,11 +121,16 @@ extension Client {
             if oldStopped {
                 operation = "核对恢复状态"
                 if tunnel.active { await tunnel.finishRouting() }
-                if proxyEnabled && origin.sameNetwork(.current()) {
-                    do {
-                        token = try proxy.suspendForTunnel(port: port)
-                        proxyEnabled = false
-                    } catch { recovery = "系统代理已变化，未覆盖当前设置。" }
+                if proxyEnabled {
+                    if origin.sameNetwork(.current()) {
+                        do {
+                            token = try proxy.suspendForTunnel(port: port)
+                            proxyEnabled = false
+                        } catch { recovery = "系统代理已变化，未覆盖当前设置。" }
+                    } else if proxy.hasBackup {
+                        try? proxy.restore()
+                        proxyEnabled = proxy.hasBackup
+                    }
                 }
                 forceStop()
                 trialProfile = nil
@@ -168,11 +174,10 @@ extension Client {
         restoreTunnel: Bool, origin: Adapter
     ) async throws {
         guard origin.sameNetwork(.current()) else { throw Problem("网络已变化。") }
-        try await start()
         if restoreTunnel {
-            try await startTunnel()
-            tunnel.previous = proxyToken
-            tunnel.adapter = origin
+            try await launchTunnel(mode: desired, exclusions: tunnel.networks, token: proxyToken, adapter: origin)
+        } else {
+            try await start()
         }
         guard let item = launch, origin.sameNetwork(.current()) else { throw Problem("内核或网络状态已变化。") }
         for (group, choice) in selections where proxies[group]?.type == "Selector" {
@@ -212,7 +217,8 @@ extension Client {
         }
         if tunnel.active {
             try await TunnelVerification.assertProxy(port: nil)
-            let external = try await TunnelVerification.route("8.8.8.8")
+            let sample = try NetworkPrefix.samplePublicHost(excluding: tunnel.networks)
+            let external = try await TunnelVerification.route(sample.host, ipv6: sample.ipv6)
             let lan = try await TunnelVerification.route(origin.router.isEmpty ? "192.168.8.1" : origin.router)
             guard external.hasPrefix("utun"), lan == origin.name else { throw Problem("公网路由或局域网绕过未通过。") }
             checks.append("TUN 公网路由与局域网绕过")

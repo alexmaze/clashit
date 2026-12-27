@@ -286,4 +286,232 @@ func ipv6LoopbackListenerOwnedByRunningCore() async throws {
             }
         }
     }
+    let withBOM = Data("\u{FEFF}".utf8) + raw
+    #expect(try SubscriptionLoader.validatedBody(withBOM, mimeType: "text/plain") == localDNS)
+}
+
+@Test func safeMihomoFieldsCaseInsensitivePathsAndUDPPeers() throws {
+    let extra = Profile(
+        name: "Extended",
+        yaml: Profile.example + """
+            
+            ntp: {enable: true, server: time.apple.com}
+            tls: {enable: false}
+            experimental: {quic-go-disable-gso: true}
+            """)
+    let okAudit = try Configuration.audit(extra, port: 17890)
+    try okAudit.requireReady()
+
+    for badPath in ["./Cache.db", "sub/RUNTIME-123.yaml", "CACHE.DB"] {
+        let yaml = Profile.example + "\nrule-providers: {r: {type: http, url: https://example.test/r, path: \(badPath)}}"
+        #expect(try Configuration.audit(Profile(name: "Bad", yaml: yaml), port: 17890).blocked)
+    }
+
+    let udpFakeIP = """
+        dns:
+          enable: true
+          listen: 127.0.0.1:7874
+          enhanced-mode: fake-ip
+          nameserver: [system]
+          proxy-server-nameserver: [127.0.0.1:7874]
+        proxies:
+          - {name: H2, type: hysteria2, server: h2.example.org, port: 443}
+          - {name: TCPNode, type: trojan, server: t.example.org, port: 8443}
+        proxy-groups:
+          - {name: Proxy, type: select, proxies: [H2, TCPNode]}
+        rules:
+          - MATCH,Proxy
+        """
+    let udpAudit = try Configuration.audit(try authorize(udpFakeIP), port: 17890)
+    #expect(udpAudit.serverPeers["H2"] == PeerExpectation(port: 443, udp: true))
+    #expect(udpAudit.serverPeers["TCPNode"] == PeerExpectation(port: 8443, udp: false))
+}
+
+@Test func subscriptionHeadersPlaintextCleanupAndRename() throws {
+    #expect(SubscriptionLoader.filename(from: "attachment; filename*=UTF-8''%E6%B5%8B%E8%AF%95%E8%AE%A2%E9%98%85.yaml") == "测试订阅")
+    #expect(SubscriptionLoader.filename(from: "attachment; filename=\"MyAirport.yml\"") == "MyAirport")
+    #expect(SubscriptionLoader.filename(from: "attachment; filename=\"..\"") == nil)
+    #expect(SubscriptionLoader.refreshInterval(from: "4") == 6)
+    #expect(SubscriptionLoader.refreshInterval(from: "48") == 24)
+    #expect(SubscriptionLoader.refreshInterval(from: "invalid") == nil)
+
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Engine.directory(dir)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let key = SymmetricKey(size: .bits256)
+    let store = ProfileStore(directory: dir) { _ in key }
+    let legacy = dir.appendingPathComponent("profiles.json")
+    let sample = Profile(name: "Old", subscription: URL(string: "https://example.test/sub"), yaml: Profile.example)
+    try JSONEncoder().encode([sample]).write(to: legacy)
+    let migrated = try store.library()
+    #expect(migrated.pending.count == 1)
+    #expect(!FileManager.default.fileExists(atPath: legacy.path))
+
+    var lib = ProfileLibrary()
+    var p = try authorize(localDNS)
+    let rev = try #require(try lib.stage(p))
+    p.revision = rev
+    try lib.begin(
+        .init(
+            revision: rev, previous: nil, running: false, mode: "rule", selections: [:],
+            network: "n", proxy: false, tunnel: false, exclusions: [], version: "v", baseline: false))
+    try lib.commit(p, verification: .init(checks: ["ok"], network: "n"))
+    try lib.rename(p.id, to: "新名字")
+    #expect(lib.current?.name == "新名字")
+    #expect(lib.current?.revision == rev)
+    #expect(lib.current?.dnsAuthorization == p.dnsAuthorization)
+
+    let api = Controller(port: 19090, secret: "s")
+    defer { api.invalidate() }
+    #expect(throws: Problem.self) { _ = try api.validatedSegment("..") }
+    #expect(throws: Problem.self) { _ = try api.validatedSegment(".") }
+    #expect(throws: Problem.self) { _ = try api.validatedSegment("") }
+    #expect(try api.validatedSegment("香港 01") == "%E9%A6%99%E6%B8%AF%2001")
+
+    var meter = Meter()
+    let t = Date()
+    meter.record(time: t, down: 100, up: 50, interface: "en0")
+    meter.record(time: t.addingTimeInterval(1), down: 200, up: 100, interface: "en0")
+    #expect(meter.download == 100)
+    meter.record(time: t.addingTimeInterval(2), down: 9_000_000, up: 9_000_000, interface: "en5")
+    #expect(meter.download == 0 && meter.points.isEmpty)
+}
+
+@Test func appUpdaterAndProxyBypassSettings() throws {
+    #expect(AppVersion("0.5.0")! < AppVersion("0.5.1")!)
+    #expect(AppVersion("v0.5.1")! < AppVersion("0.6.0")!)
+    #expect(AppVersion("0.6.0-beta.1") == nil)
+    #expect(AppUpdater.validatedRepository("alex/clashit") == "alex/clashit")
+    #expect(AppUpdater.validatedRepository("https://github.com/alex/clashit") == nil)
+    #expect(AppUpdater.validatedRepository("../evil") == nil)
+
+    let releaseJSON = Data(
+        """
+        {
+          "tag_name": "v0.6.0",
+          "html_url": "https://github.com/alexmaze/clashit/releases/tag/v0.6.0",
+          "body": "Release notes here",
+          "draft": false,
+          "prerelease": false,
+          "published_at": "2026-12-26T10:00:00Z",
+          "assets": [
+            {
+              "name": "Clashit-v0.6.0-arm64.zip",
+              "browser_download_url": "https://github.com/alexmaze/clashit/releases/download/v0.6.0/Clashit-v0.6.0-arm64.zip",
+              "size": 1024,
+              "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "browser_download_url": "https://github.com/alexmaze/clashit/releases/download/v0.6.0/SHA256SUMS.txt",
+              "size": 128
+            }
+          ]
+        }
+        """.utf8)
+    let release = try AppUpdater.parseRelease(releaseJSON, repository: "alexmaze/clashit", arch: "arm64")
+    #expect(release.version == AppVersion("0.6.0"))
+    #expect(release.notes == "Release notes here")
+    #expect(release.asset?.name == "Clashit-v0.6.0-arm64.zip")
+    #expect(release.asset?.digest == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    #expect(release.checksumsURL?.lastPathComponent == "SHA256SUMS.txt")
+
+    let sums = Data(
+        """
+        # comment
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Clashit-v0.6.0-arm64.zip
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *dist/Clashit-v0.6.0-x86_64.zip
+        not-a-hash  broken.zip
+        """.utf8)
+    let parsedSums = AppUpdater.parseChecksums(sums)
+    #expect(parsedSums["Clashit-v0.6.0-arm64.zip"] == String(repeating: "a", count: 64))
+    #expect(parsedSums["Clashit-v0.6.0-x86_64.zip"] == String(repeating: "b", count: 64))
+    #expect(parsedSums["broken.zip"] == nil)
+
+    let badHostJSON = Data(
+        """
+        {
+          "tag_name": "v0.6.0",
+          "html_url": "https://evil.example/alex/clashit/releases/tag/v0.6.0",
+          "draft": false,
+          "prerelease": false
+        }
+        """.utf8)
+    #expect(throws: Problem.self) { _ = try AppUpdater.parseRelease(badHostJSON, repository: "alex/clashit") }
+
+    let prereleaseJSON = Data(
+        """
+        {
+          "tag_name": "v0.6.0",
+          "html_url": "https://github.com/alex/clashit/releases/tag/v0.6.0",
+          "draft": false,
+          "prerelease": true
+        }
+        """.utf8)
+    #expect(throws: Problem.self) { _ = try AppUpdater.parseRelease(prereleaseJSON, repository: "alex/clashit") }
+
+    let parsed = SystemProxy.parseBypassList("127.0.0.1, localhost，*.local; 127.0.0.1")
+    #expect(parsed == ["127.0.0.1", "localhost", "*.local"])
+    let prior: [String: Any] = ["ExceptionsList": ["corp.internal"]]
+    let enabled = try ProxySettings.enabled(prior, port: 7890, bypass: parsed)
+    #expect(enabled["ExceptionsList"] as? [String] == parsed)
+    let restored = ProxySettings.restore(enabled, previous: prior, port: 7890)
+    #expect(restored["ExceptionsList"] as? [String] == ["corp.internal"])
+    var hijacked = enabled
+    hijacked["HTTPPort"] = 9999
+    let partial = ProxySettings.restore(hijacked, previous: prior, port: 7890)
+    #expect(partial["ExceptionsList"] as? [String] == parsed)
+}
+
+private final class AppUpdateMockProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var responses: [String: (Int, Data)] = [:]
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, let (status, data) = Self.responses[url.absoluteString],
+            let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)
+        else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func appUpdaterRejectsTamperedArchiveAndResolvesChecksums() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [AppUpdateMockProtocol.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let updater = AppUpdater(session: session)
+
+    let archiveURL = URL(string: "https://github.com/alexmaze/clashit/releases/download/v0.6.0/Clashit-v0.6.0-arm64.zip")!
+    let sumsURL = URL(string: "https://github.com/alexmaze/clashit/releases/download/v0.6.0/SHA256SUMS.txt")!
+    let expectedHash = String(repeating: "a", count: 64)
+    AppUpdateMockProtocol.responses = [
+        sumsURL.absoluteString: (200, Data("\(expectedHash)  Clashit-v0.6.0-arm64.zip\n".utf8)),
+        archiveURL.absoluteString: (200, Data("tampered-bytes".utf8)),
+    ]
+    let release = AppRelease(
+        version: AppVersion("0.6.0")!,
+        tag: "v0.6.0",
+        pageURL: URL(string: "https://github.com/alexmaze/clashit/releases/tag/v0.6.0")!,
+        notes: "",
+        publishedAt: nil,
+        asset: AppAsset(name: "Clashit-v0.6.0-arm64.zip", url: archiveURL, size: 14, digest: nil),
+        checksumsURL: sumsURL
+    )
+    let resolved = try await updater.resolveDigest(for: release)
+    #expect(resolved == expectedHash)
+
+    let staging = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: staging) }
+    await #expect(throws: Problem.self) {
+        _ = try await updater.downloadAndVerify(release, stagingRoot: staging, expectedTeamID: nil) { _ in }
+    }
+    let leftover = (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? []
+    #expect(leftover.isEmpty)
 }

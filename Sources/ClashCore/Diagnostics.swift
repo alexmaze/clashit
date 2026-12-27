@@ -114,6 +114,7 @@ extension Controller {
     }
 
     public func flushDNS() async throws { _ = try await request("/cache/dns/flush", "POST") }
+    public func flushFakeIP() async throws { _ = try await request("/cache/fakeip/flush", "POST") }
     public func updateGeo() async throws { _ = try await request("/upgrade/geo", "POST", timeout: 180) }
 }
 

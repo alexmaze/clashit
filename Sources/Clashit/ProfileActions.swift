@@ -141,6 +141,23 @@ extension Client {
         do { try persist(next) } catch { report(error) }
     }
 
+    func rename(_ profile: Profile, to name: String) {
+        guard !busy else { return }
+        var next = library
+        do {
+            try next.rename(profile.id, to: name)
+            try persist(next)
+            toast("已重命名为「\(name.trimmingCharacters(in: .whitespacesAndNewlines))」")
+        } catch { report(error) }
+    }
+
+    func updateSubscriptionURL(_ profile: Profile, to url: URL) {
+        guard !busy else { return }
+        var updated = profile
+        updated.subscription = url
+        subscribe(url, replacing: updated)
+    }
+
     func checkSubscriptions(now: Date = .now) {
         guard canSave, !busy, composer == nil, review == nil, ruleTarget == nil, !showSubscription, !palette,
             let item = profiles.first(where: { p in

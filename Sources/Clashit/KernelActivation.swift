@@ -56,14 +56,21 @@ extension Client {
                 }
                 defer { kernel.discardUnused(candidate) }
                 try Task.checkCancellation()
-                if !hasUnselectedProfiles, !busy {
+                guard !busy else {
+                    kernel.notice = "下载期间有其他操作正在进行，请稍后重试。"
+                    return
+                }
+                if !hasUnselectedProfiles {
                     let file = try await kernel.store.verifiedURL(candidate)
                     try await preflight(active, executable: file.path)
                 }
                 try Task.checkCancellation()
                 try kernel.stage(candidate)
-                kernelChoice = running && !busy
+                kernelChoice = running && !busy && settingsVisible
                 kernel.notice = "已下载 \(candidate.version)，下次手动启动时应用。"
+                if !settingsVisible {
+                    toast("Mihomo \(candidate.version) 已就绪，可在设置中应用")
+                }
             } catch {
                 kernel.notice = Task.isCancelled ? "已取消下载。" : "未更换内核。\(error.localizedDescription)"
             }
@@ -95,7 +102,7 @@ extension Client {
         do {
             try kernel.stage(item, rollback: true)
             kernel.notice = "已选择 \(item.version)，下次手动启动时应用。"
-            kernelChoice = running
+            kernelChoice = running && settingsVisible
         } catch { kernel.notice = error.localizedDescription }
     }
 
@@ -199,11 +206,16 @@ extension Client {
             var canRestore = origin.sameNetwork(.current())
             if stopped {
                 if tunnel.active { await tunnel.finishRouting() }
-                if proxyEnabled && canRestore {
-                    do {
-                        token = try proxy.suspendForTunnel(port: port)
-                        proxyEnabled = false
-                    } catch { canRestore = false }
+                if proxyEnabled {
+                    if canRestore {
+                        do {
+                            token = try proxy.suspendForTunnel(port: port)
+                            proxyEnabled = false
+                        } catch { canRestore = false }
+                    } else if proxy.hasBackup {
+                        try? proxy.restore()
+                        proxyEnabled = proxy.hasBackup
+                    }
                 }
                 forceStop()
             }

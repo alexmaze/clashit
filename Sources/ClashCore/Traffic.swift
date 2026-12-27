@@ -69,10 +69,21 @@ public struct Reading: Sendable, Identifiable {
 public struct Meter: Sendable {
     public private(set) var points: [Reading] = []
     private var last: (Date, UInt64, UInt64)?
+    private var source: String?
     public private(set) var download: UInt64 = 0
     public private(set) var upload: UInt64 = 0
     public init() {}
-    public mutating func record(time: Date, down: UInt64, up: UInt64) {
+    public mutating func resetBaseline() {
+        last = nil
+    }
+    public mutating func record(time: Date, down: UInt64, up: UInt64, interface: String? = nil) {
+        if let interface, let source, source != interface {
+            self = Meter()
+            self.source = interface
+            last = (time, down, up)
+            return
+        }
+        if let interface { source = interface }
         defer { last = (time, down, up) }
         guard let (previous, rx, tx) = last else { return }
         let seconds = time.timeIntervalSince(previous)

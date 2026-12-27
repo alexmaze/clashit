@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test (macOS arm64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain versions
+        run: |
+          sw_vers
+          uname -m
+          swift --version
+
+      - name: Cache Mihomo kernel archive
+        uses: actions/cache@v4
+        with:
+          path: .build/mihomo
+          key: mihomo-${{ runner.arch }}-${{ hashFiles('Resources/Mihomo.lock.json') }}
+
+      - name: Run Swift tests
+        run: swift test
+
+      - name: Build & sign Clashit.app
+        env:
+          CLASHIT_BUILD: ${{ github.run_number }}
+          CLASHIT_RELEASE_REPO: ${{ github.repository }}
+        run: |
+          chmod +x Scripts/build.sh Scripts/prepare-mihomo.sh
+          Scripts/build.sh
+          codesign --verify --deep --strict dist/Clashit.app
+          dist/Clashit.app/Contents/MacOS/mihomo -v
+
+      - name: Verify packaged offline startup
+        env:
+          CLASHIT_TEST_APP: ${{ github.workspace }}/dist/Clashit.app
+        run: swift test --filter kernelPackagedOfflineStartup
+
+      - name: Package CI preview zip
+        if: github.event_name != 'pull_request'
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent dist/Clashit.app dist/Clashit-ci-arm64.zip
+          (cd dist && shasum -a 256 Clashit-ci-arm64.zip > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload CI preview artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clashit-ci-arm64
+          path: |
+            dist/Clashit-ci-arm64.zip
+            dist/SHA256SUMS.txt
+          retention-days: 7

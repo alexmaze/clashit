@@ -93,9 +93,12 @@ struct ToolsPage: View {
                         }
                         HStack {
                             TextField("主机名", text: $host).textFieldStyle(.roundedBorder).onSubmit(lookup)
-                            Button("查询", action: lookup).disabled(loading || host.isEmpty)
+                            Button("查询", action: lookup)
+                                .disabled(loading || host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }.controlSize(.large)
-                        Text("Mihomo · " + kernelResult).foregroundStyle(Ink.sub).textSelection(.enabled)
+                        if !kernelResult.isEmpty {
+                            Text("Mihomo · " + kernelResult).foregroundStyle(Ink.sub).textSelection(.enabled)
+                        }
                         if !result.isEmpty { Text("macOS").font(.caption).foregroundStyle(.secondary) }
                         ForEach(result, id: \.self) { ip in
                             PairRow(ip.contains(":") ? "IPv6" : "IPv4") {
@@ -106,7 +109,11 @@ struct ToolsPage: View {
                     }
                 }
             }.padding(20)
-        }.onAppear(perform: check)
+        }
+        .onAppear(perform: check)
+        .onChange(of: client.running) { check() }
+        .onChange(of: client.port) { check() }
+        .onChange(of: client.path) { check() }
     }
     func check() {
         if !FileManager.default.isExecutableFile(atPath: client.path) {
@@ -123,9 +130,9 @@ struct ToolsPage: View {
         }
     }
     func lookup() {
-        guard !loading, !host.isEmpty else { return }
-        loading = true
         let hostname = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !loading, !hostname.isEmpty else { return }
+        loading = true
         let api = client.launch?.api
         kernelResult = api == nil ? "内核未运行" : "正在查询…"
         result = []

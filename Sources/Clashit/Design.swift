@@ -47,6 +47,13 @@ enum Appearance: String, CaseIterable {
         case .system: nil
         }
     }
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        case .system: nil
+        }
+    }
 }
 
 func amount(_ value: Double) -> (String, String) {
@@ -97,6 +104,7 @@ struct StatusDot: View {
         Circle().fill(color).frame(width: 7, height: 7)
             .background(Circle().fill(color.opacity(0.16)).padding(-3))
             .padding(3)
+            .accessibilityHidden(true)
     }
 }
 

@@ -61,7 +61,7 @@ public enum Configuration {
         "mode", "ipv6", "log-level", "hosts", "dns", "sniffer", "tcp-concurrent",
         "unified-delay", "find-process-mode", "geodata-mode", "geodata-loader", "geosite-matcher",
         "global-client-fingerprint", "keep-alive-interval", "keep-alive-idle", "disable-keep-alive",
-        "global-ua", "etag-support",
+        "global-ua", "etag-support", "ntp", "tls", "experimental",
     ]
 
     public static func render(

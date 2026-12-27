@@ -9,6 +9,7 @@ struct Connections: View {
     @LocalState private var filter = ConnectionFilter()
     @LocalState private var pending = [String]()
     @LocalState private var confirm = false
+    @LocalState private var confirmAll = false
     @LocalState private var bySize = false
     private var all: [Track] {
         let live = client.ledger.live.values.sorted { $0.firstSeen > $1.firstSeen }
@@ -65,12 +66,21 @@ struct Connections: View {
                         confirm = !pending.isEmpty
                     }.disabled(
                         client.busy || !rows.contains { $0.ended == nil && client.ledger.live[$0.id] != nil })
+                    Button("断开全部…", role: .destructive) {
+                        confirmAll = true
+                    }.disabled(client.busy || client.ledger.live.isEmpty)
                 }.textFieldStyle(.roundedBorder).padding(.horizontal, 20).padding(.bottom, 13)
                     .confirmationDialog(
                         "仅断开当前匹配的 \(pending.count) 条活动连接？新连接不会受到影响。", isPresented: $confirm,
                         titleVisibility: .visible
                     ) {
                         Button("断开 \(pending.count) 条连接", role: .destructive) { disconnect(pending) }
+                    }
+                    .confirmationDialog(
+                        "断开当前全部 \(client.ledger.live.count) 条活动连接？", isPresented: $confirmAll,
+                        titleVisibility: .visible
+                    ) {
+                        Button("断开全部连接", role: .destructive) { client.disconnectAllConnections() }
                     }
                 Divider()
                 Table(rows, selection: $selected) {
@@ -99,7 +109,7 @@ struct Connections: View {
                             } label: {
                                 Image(systemName: "xmark.circle")
                             }
-                            .buttonStyle(.borderless).help("断开连接")
+                            .buttonStyle(.borderless).help("断开连接").accessibilityLabel("断开 \(track.connection.host)")
                         }
                     }.width(24)
                 }
@@ -251,8 +261,21 @@ struct RulesPage: View {
                             } label: {
                                 Image(systemName: "minus.circle")
                             }.buttonStyle(.borderless).disabled(client.busy).help("移除优先规则")
+                                .accessibilityLabel("移除优先规则")
                         }
                     }.width(23)
+                }
+                .scrollContentBackground(.hidden)
+                .overlay {
+                    if rows.isEmpty {
+                        if query.isEmpty && !hits {
+                            ContentUnavailableView("暂无分流规则", systemImage: "arrow.triangle.branch")
+                        } else if hits && query.isEmpty {
+                            ContentUnavailableView("暂无已命中的规则", systemImage: "arrow.triangle.branch")
+                        } else {
+                            ContentUnavailableView.search(text: query)
+                        }
+                    }
                 }
             }.onAppear { client.perform { await client.updateRules($0) } }
 

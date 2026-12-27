@@ -55,7 +55,7 @@ import Yams
     #expect(changed["dns"]?["proxy-server-nameserver-policy"]?["test.example"]?.string == "192.0.2.31")
     #expect(changed["dns"]?["nameserver"]?.sequence?.first?.string == "192.0.2.12")
     #expect(changed["tun"]?["file-descriptor"]?.int == 3)
-    #expect(changed["tun"]?["dns-hijack"]?.sequence?.first?.string == "0.0.0.0:53")
+    #expect(changed["tun"]?["dns-hijack"]?.sequence?.compactMap(\.string) == ["any:53", "tcp://any:53"])
     let direct = try Configuration.render(
         Profile.local.yaml, port: 7889, controller: 9899, secret: "abc", tunnel: true)
     #expect(try compose(yaml: direct)?["tun"]?["dns-hijack"]?.sequence?.isEmpty == true)

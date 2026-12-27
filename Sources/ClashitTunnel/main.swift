@@ -41,22 +41,28 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
             }
         }
     }
-    private func run(_ path: String, _ args: [String]) throws {
+    private func run(_ path: String, _ args: [String], detail: String? = nil) throws {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: path)
         proc.arguments = args
         proc.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         proc.standardInput = FileHandle.nullDevice
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        guard try ChildProcess(proc).runBlocking(timeout: 5) else {
-            throw TunnelError("无法配置 \(name)，请检查其他 VPN 的路由占用。")
+        let result = try ChildProcess(proc).runBlockingCapturing(timeout: 5, maxBytes: 4096)
+        guard result.ok else {
+            let err = String(decoding: result.stderr, as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let suffix = [detail, err.isEmpty ? nil : String(err.prefix(160))].compactMap { $0 }.joined(separator: " · ")
+            if suffix.isEmpty {
+                throw TunnelError("无法配置 \(name)，请检查其他 VPN 的路由占用。")
+            }
+            throw TunnelError("无法配置 \(name)（\(suffix)），请检查其他 VPN 的路由占用。")
         }
     }
     private func route(_ action: String, _ prefix: NetworkPrefix) throws {
         try run(
             "/sbin/route",
-            ["-n", action, prefix.ipv6 ? "-inet6" : "-inet", "-net", prefix.cidr, "-interface", name])
+            ["-n", action, prefix.ipv6 ? "-inet6" : "-inet", "-net", prefix.cidr, "-interface", name],
+            detail: "\(action) \(prefix.cidr)")
     }
     func activate(exclusions: [String], reply: @escaping @Sendable (String?) -> Void) {
         queue.async { [self] in
@@ -89,28 +95,71 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
             reply()
         }
     }
+    func shutdownSync() {
+        queue.sync {
+            cleanup()
+        }
+    }
 }
 
 final class Listener: NSObject, NSXPCListenerDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var occupied = false
+    private var activeSession: TunnelSession?
+    private var idleExit: DispatchWorkItem?
+    private let lifecycleQueue = DispatchQueue(label: "app.clashit.macos.tunnel.lifecycle")
+
+    private func scheduleIdleExit() {
+        lifecycleQueue.async { [self] in
+            idleExit?.cancel()
+            let work = DispatchWorkItem { [self] in
+                let shouldExit = lock.withLock { !occupied }
+                if shouldExit {
+                    exit(EXIT_SUCCESS)
+                }
+            }
+            idleExit = work
+            lifecycleQueue.asyncAfter(deadline: .now() + 3, execute: work)
+        }
+    }
+
+    private func cancelIdleExit() {
+        lifecycleQueue.async { [self] in
+            idleExit?.cancel()
+            idleExit = nil
+        }
+    }
+
+    func terminateActiveSession() {
+        let session = lock.withLock { activeSession }
+        session?.shutdownSync()
+    }
+
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
         var console: uid_t = 0
         guard SCDynamicStoreCopyConsoleUser(nil, &console, nil) != nil, console != 0,
             console == connection.effectiveUserIdentifier
         else { return false }
+        let session = TunnelSession()
         guard
             lock.withLock({
                 if occupied { return false }
                 occupied = true
+                activeSession = session
                 return true
             })
         else { return false }
-        let session = TunnelSession()
+        cancelIdleExit()
         connection.exportedInterface = NSXPCInterface(with: TunnelProtocol.self)
         connection.exportedObject = session
         connection.invalidationHandler = { [self] in
-            session.releaseRoutes { [self] in lock.withLock { occupied = false } }
+            session.releaseRoutes { [self] in
+                lock.withLock {
+                    if activeSession === session { activeSession = nil }
+                    occupied = false
+                }
+                scheduleIdleExit()
+            }
         }
         connection.resume()
         return true
@@ -125,6 +174,18 @@ do {
         "无法验证主程序：\(error.localizedDescription, privacy: .public)")
     exit(EXIT_FAILURE)
 }
+signal(SIGTERM, SIG_IGN)
+signal(SIGINT, SIG_IGN)
+let signalSources = [SIGTERM, SIGINT].map { sig -> DispatchSourceSignal in
+    let source = DispatchSource.makeSignalSource(signal: sig, queue: DispatchQueue.global(qos: .userInitiated))
+    source.setEventHandler {
+        delegate.terminateActiveSession()
+        exit(EXIT_SUCCESS)
+    }
+    source.resume()
+    return source
+}
+_ = signalSources
 listener.delegate = delegate
 listener.resume()
 dispatchMain()

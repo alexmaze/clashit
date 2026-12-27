@@ -1,16 +1,30 @@
 import ClashCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Subscription: View {
     let client: Client
     @Environment(\.dismiss) private var dismiss
     @LocalState private var input = ""
+    @LocalState private var reveal = false
     var url: URL? { URL(string: input.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("添加订阅", systemImage: "link").font(.title2.bold())
-            SecureField("https://…", text: $input).textFieldStyle(.roundedBorder)
+            HStack(spacing: 8) {
+                if reveal {
+                    TextField("https://…", text: $input).textFieldStyle(.roundedBorder)
+                } else {
+                    SecureField("https://…", text: $input).textFieldStyle(.roundedBorder)
+                }
+                Button {
+                    reveal.toggle()
+                } label: {
+                    Image(systemName: reveal ? "eye.slash" : "eye")
+                }.buttonStyle(.borderless).help(reveal ? "隐藏订阅地址" : "显示订阅地址")
+                    .accessibilityLabel(reveal ? "隐藏订阅地址" : "显示订阅地址")
+            }
             Text("请使用可信的 HTTPS 链接，内容应为 Mihomo YAML。地址和配置会加密保存，密钥存于登录钥匙串。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -110,6 +124,14 @@ struct Nodes: View {
                                 if let now = group.now {
                                     Text(now).lineLimit(1).foregroundStyle(.secondary)
                                 }
+                                Button {
+                                    client.benchmark(names)
+                                } label: {
+                                    Image(systemName: "speedometer")
+                                }.buttonStyle(.borderless)
+                                    .disabled(client.batch != nil || client.busy || names.isEmpty)
+                                    .help("测试「\(group.name)」内节点延迟")
+                                    .accessibilityLabel("测试 \(group.name) 组延迟")
                             }.padding(.top, 10)
                             if !collapsed.contains(group.name) {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 213), spacing: 10)], spacing: 10) {
@@ -120,11 +142,24 @@ struct Nodes: View {
                             }
                         }
                     }.padding(.horizontal, 20).padding(.vertical, 10)
-                }.overlay { if groups.isEmpty { ContentUnavailableView.search(text: query) } }
+                }.overlay {
+                    if groups.isEmpty {
+                        if query.isEmpty {
+                            ContentUnavailableView("暂无策略组", systemImage: "point.3.connected.trianglepath.dotted")
+                        } else {
+                            ContentUnavailableView.search(text: query)
+                        }
+                    }
+                }
             }
             .onChange(of: client.active.id) {
                 groupFilter = ""
                 collapsed = []
+            }
+            .onChange(of: client.active.revision) {
+                if !groupFilter.isEmpty && !client.groups.contains(where: { $0.name == groupFilter }) {
+                    groupFilter = ""
+                }
             }
         }
     }
@@ -159,30 +194,31 @@ struct NodeRow: View {
                     }.font(.caption).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).disabled(group.type != "Selector" || client.busy)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             if client.testing.contains(name) {
                 ProgressView().controlSize(.small)
             } else if !name.hasPrefix("REJECT") {
                 Button {
                     client.test(name)
                 } label: {
-                    if let delay {
+                    if let delay, delay > 0 {
                         VStack(alignment: .trailing, spacing: 6) {
                             HStack(alignment: .bottom, spacing: 2) {
                                 ForEach(1...4, id: \.self) { bar in
-                                    let n = delay == 0 ? 0 : delay < 120 ? 4 : delay < 300 ? 3 : delay < 500 ? 2 : 1
+                                    let n = delay < 120 ? 4 : delay < 300 ? 3 : delay < 500 ? 2 : 1
                                     RoundedRectangle(cornerRadius: 1).frame(width: 3, height: CGFloat(2 + bar * 3))
                                         .opacity(bar <= n ? 1 : 0.22)
                                 }
                             }
                             Text("\(delay) ms").font(.caption.monospacedDigit())
-                        }.foregroundStyle(delay > 0 && delay < 300 ? Ink.green : .orange)
+                        }.foregroundStyle(delay < 300 ? Ink.green : .orange)
                     } else if let failure = client.failures[name] {
                         Label(failure.rawValue, systemImage: "exclamationmark.circle").font(.caption)
                             .foregroundStyle(.orange)
                     } else {
                         Image(systemName: "speedometer").font(.title3)
                     }
-                }.buttonStyle(.borderless).help("测试延迟")
+                }.buttonStyle(.borderless).help("测试延迟").accessibilityLabel("测试 \(name) 延迟")
             }
         }.padding(14)
             .background(
@@ -221,24 +257,37 @@ struct Logs: View {
         VStack(spacing: 0) {
             HStack {
                 Picker("级别", selection: $level) {
-                    ForEach(["全部", "信息", "警告", "错误"], id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 235)
+                    ForEach(["全部", "调试", "信息", "警告", "错误"], id: \.self) { Text($0).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
+                if client.running {
+                    Picker(
+                        "内核级别",
+                        selection: Binding(
+                            get: { client.logLevel },
+                            set: { client.setLogLevel($0) })
+                    ) {
+                        ForEach(LogLevel.allCases, id: \.self) { Text("内核: \($0.title)").tag($0) }
+                    }.labelsHidden().frame(width: 112).disabled(client.busy)
+                        .help("动态调整当前运行中 Mihomo 的日志级别")
+                }
                 Spacer()
                 Text("\(rows.count) 条").foregroundStyle(.secondary)
                 Button(frozen == nil ? "暂停" : "继续") { frozen = frozen == nil ? client.logs : nil }
+                Button("导出…") { export(rows) }.disabled(rows.isEmpty)
                 Button {
                     frozen = nil
                     client.logs = []
                 } label: {
                     Image(systemName: "trash")
-                }.help("清空日志")
+                }.help("清空日志").accessibilityLabel("清空日志")
             }.padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             List(rows) { entry in
                 HStack(alignment: .top, spacing: 10) {
                     Text(entry.date.formatted(date: .omitted, time: .standard)).foregroundStyle(.secondary)
                     Text(entry.level).foregroundStyle(
-                        entry.level == "错误" ? .red : entry.level == "警告" ? .orange : .blue)
+                        entry.level == "错误"
+                            ? .red : entry.level == "警告" ? .orange : entry.level == "调试" ? .secondary : .blue)
                     Text(entry.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.font(.system(.callout, design: .monospaced)).padding(.vertical, 4)
                     .contextMenu { Button("复制") { client.copy(entry.text) } }
@@ -246,5 +295,19 @@ struct Logs: View {
                 if rows.isEmpty { ContentUnavailableView("暂无日志", systemImage: "terminal") }
             }
         }
+    }
+
+    private func export(_ rows: [LogEntry]) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Clashit-Logs.log"
+        panel.allowedContentTypes = [.plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let content = rows.reversed().map { entry in
+            "[\(entry.date.formatted(date: .numeric, time: .standard))] [\(entry.level)] \(entry.text)"
+        }.joined(separator: "\n")
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            client.toast("已导出 \(rows.count) 条日志")
+        } catch { client.report(error) }
     }
 }

@@ -9,6 +9,7 @@
 #include <fcntl.h>
 
 int clashit_utun_open(char *name, unsigned capacity) {
+    if (name == NULL || capacity == 0) return -1;
     int fd = socket(PF_SYSTEM, SOCK_DGRAM, SYSPROTO_CONTROL);
     if (fd < 0) return -1;
     struct ctl_info info = {0};
@@ -23,6 +24,7 @@ int clashit_utun_open(char *name, unsigned capacity) {
     if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) goto fail;
     socklen_t size = capacity;
     if (getsockopt(fd, SYSPROTO_CONTROL, UTUN_OPT_IFNAME, name, &size) < 0) goto fail;
+    name[capacity - 1] = '\0';
     return fd;
 fail:
     close(fd);

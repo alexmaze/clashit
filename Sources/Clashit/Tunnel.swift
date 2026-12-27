@@ -72,6 +72,13 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         defer { refresh() }
         try await Self.service.unregister()
     }
+    func reregister() async throws {
+        guard !active else { throw Problem("请先关闭 TUN。") }
+        defer { refresh() }
+        try? await Self.service.unregister()
+        refresh()
+        try authorize()
+    }
 
     func open() throws -> NSXPCConnection {
         let requirement = try TunnelService.requirement(forPeer: "ClashitTunnel")
@@ -129,14 +136,22 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         channel.invalidationHandler = lost
     }
     func finishRouting() async {
-        guard let connection else { return }
+        guard let channel = connection else { return }
+        channel.interruptionHandler = nil
+        channel.invalidationHandler = nil
         try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let pending = TunnelReply(continuation, seconds: 20, timeout: "释放 TUN 路由超时。")
             let remote =
-                connection.remoteObjectProxyWithErrorHandler { @Sendable _ in pending.resolve(.success(())) }
+                channel.remoteObjectProxyWithErrorHandler { @Sendable _ in pending.resolve(.success(())) }
                 as! TunnelProtocol
             remote.releaseRoutes { pending.resolve(.success(())) }
         }
+        if connection === channel {
+            connection = nil
+            previous = nil
+            adapter = nil
+        }
+        channel.invalidate()
     }
 
     func release() {
@@ -144,6 +159,8 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         connection = nil
         previous = nil
         adapter = nil
+        channel?.interruptionHandler = nil
+        channel?.invalidationHandler = nil
         channel?.invalidate()
     }
 }
@@ -154,7 +171,13 @@ extension Client {
         let turnOn = !tunnel.active
         job(turnOn ? "开启 TUN" : "关闭 TUN") {
             do {
-                if turnOn { try await self.startTunnel() } else { try await self.stopTunnel() }
+                if turnOn {
+                    try await self.startTunnel()
+                    self.lastTakeover = .tun
+                } else {
+                    try await self.stopTunnel()
+                    self.lastTakeover = self.proxyEnabled ? .proxy : .none
+                }
             } catch is CancellationError {}
         }
     }
@@ -168,7 +191,7 @@ extension Client {
         guard let token else { return }
         guard adapter?.sameNetwork(.current()) == true else { throw Problem("网络已经变化，已保留当前代理设置。") }
         defer { proxyEnabled = proxy.hasBackup }
-        do { try proxy.enable(port: port, resuming: token) } catch {
+        do { try proxy.enable(port: port, bypass: proxyBypassList, resuming: token) } catch {
             if proxy.hasBackup { try proxy.restore() }
             throw error
         }
@@ -176,6 +199,36 @@ extension Client {
     func startTunnel() async throws {
         let exclusions = tunnel.networks
         _ = try NetworkPrefix.routes(excluding: exclusions)
+        try Configuration.audit(active, port: port, tunnel: true).requireReady()
+        guard running, launch?.process.isRunning == true else { throw Problem("请先启动内核。") }
+        let original = mode
+        let adapter = Adapter.current()
+        let token = try proxy.suspendForTunnel(port: port)
+        proxyEnabled = false
+        forceStop()
+        do {
+            try await launchTunnel(mode: original, exclusions: exclusions, token: token, adapter: adapter)
+            toast("TUN 已开启 · 局域网直连")
+        } catch {
+            let cause = error
+            await tunnel.finishRouting()
+            forceStop()
+            // An outer profile or kernel trial owns recovery. Never retry a failing candidate here.
+            if kernel.state.trial != nil || trialProfile != nil || library.trial != nil { throw cause }
+            do {
+                try await restart(original)
+                try resumeProxy(token, adapter: adapter)
+            } catch {
+                throw Problem("\(cause.localizedDescription) 恢复原连接时出错：\(error.localizedDescription)")
+            }
+            throw cause
+        }
+    }
+    func launchTunnel(
+        mode desired: Mode, exclusions: [String], token: SystemProxy.ResumeToken?, adapter: Adapter
+    ) async throws {
+        _ = try NetworkPrefix.routes(excluding: exclusions)
+        try Configuration.audit(active, port: port, tunnel: true).requireReady()
         let channel = try tunnel.open()
         defer { if tunnel.connection !== channel { channel.invalidate() } }
         let file: FileHandle
@@ -190,34 +243,12 @@ extension Client {
             throw error
         }
         defer { try? file.close() }
-        let original = mode
-        let adapter = Adapter.current()
-        guard running, launch?.process.isRunning == true else { throw Problem("请先启动内核。") }
-        let token = try proxy.suspendForTunnel(port: port)
-        proxyEnabled = false
-        forceStop()
-        do {
-            try await restart(original, handle: file)
-            guard running, adapter.sameNetwork(.current()) else { throw Problem("网络已变化，请重试。") }
-            try await tunnel.activate(channel, networks: exclusions, client: self)
-            guard running, launch?.process.isRunning == true else { throw Problem("内核意外退出。") }
-            tunnel.previous = token
-            tunnel.adapter = adapter
-            toast("TUN 已开启 · 局域网直连")
-        } catch {
-            let cause = error
-            channel.invalidate()
-            forceStop()
-            // The outer kernel trial owns recovery. Never retry a failing candidate here.
-            if kernel.state.trial != nil { throw cause }
-            do {
-                try await restart(original)
-                try resumeProxy(token, adapter: adapter)
-            } catch {
-                throw Problem("\(cause.localizedDescription) 恢复原连接时出错：\(error.localizedDescription)")
-            }
-            throw cause
-        }
+        try await restart(desired, handle: file)
+        guard running, adapter.sameNetwork(.current()) else { throw Problem("网络已变化，请重试。") }
+        try await tunnel.activate(channel, networks: exclusions, client: self)
+        guard running, launch?.process.isRunning == true else { throw Problem("内核意外退出。") }
+        tunnel.previous = token
+        tunnel.adapter = adapter
     }
     func stopTunnel() async throws {
         let token = tunnel.previous
@@ -260,6 +291,15 @@ struct TunnelSettings: View {
                 }
                 if tunnel.status == .requiresApproval {
                     Button("前往授权") { SMAppService.openSystemSettingsLoginItems() }
+                }
+                if tunnel.status == .enabled {
+                    Button("重新注册") {
+                        client.job("重新注册辅助服务") {
+                            if tunnel.active { try await client.stopTunnel() }
+                            try await tunnel.reregister()
+                            client.toast("已重新注册辅助服务")
+                        }
+                    }.disabled(client.busy)
                 }
                 if tunnel.status == .enabled || tunnel.status == .requiresApproval {
                     Button("移除辅助服务") {

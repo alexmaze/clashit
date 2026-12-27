@@ -2,6 +2,35 @@ import Darwin
 import Foundation
 import ProcessSupport
 
+private final class LineBuffer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    func append(_ data: Data) -> [String] {
+        lock.withLock {
+            buffer.append(data)
+            var lines = [String]()
+            while let newline = buffer.firstIndex(of: 0x0A) {
+                let slice = buffer[..<newline]
+                lines.append(String(decoding: slice, as: UTF8.self))
+                buffer.removeSubrange(...newline)
+            }
+            if buffer.count > 65_536 {
+                lines.append(String(decoding: buffer, as: UTF8.self))
+                buffer.removeAll(keepingCapacity: true)
+            }
+            return lines
+        }
+    }
+    func flush() -> String? {
+        lock.withLock {
+            guard !buffer.isEmpty else { return nil }
+            let text = String(decoding: buffer, as: UTF8.self)
+            buffer.removeAll()
+            return text
+        }
+    }
+}
+
 private final class TunnelHealth: @unchecked Sendable {
     private let lock = NSLock()
     private var buffer = ""
@@ -52,6 +81,55 @@ public enum Engine {
         }
     }
 
+    private struct CorePIDRecord: Codable {
+        let pid: Int32
+        let startedSec: Int
+        let startedUsec: Int32
+        let path: String
+    }
+
+    private static func processStartTime(_ pid: Int32) -> (Int, Int32)? {
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size == MemoryLayout<kinfo_proc>.size else { return nil }
+        let start = info.kp_proc.p_starttime
+        return (start.tv_sec, start.tv_usec)
+    }
+
+    private static func processPath(_ pid: Int32) -> String? {
+        var bytes = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &bytes, UInt32(bytes.count))
+        guard length > 0 else { return nil }
+        return String(decoding: bytes.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    private static func pidFile(in directory: URL) -> URL {
+        directory.appendingPathComponent("core.pid")
+    }
+
+    /// Terminate an orphaned Mihomo process left behind if Clashit crashed or was SIGKILLed.
+    /// Verifies both exact executable path and kernel process start timestamp to prevent PID-reuse kills.
+    public static func cleanupOrphanedCore(in directory: URL) {
+        let url = pidFile(in: directory)
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let data = try? Data(contentsOf: url),
+            let record = try? JSONDecoder().decode(CorePIDRecord.self, from: data),
+            record.pid > 1,
+            let started = processStartTime(record.pid),
+            started.0 == record.startedSec, started.1 == record.startedUsec,
+            let actualPath = processPath(record.pid),
+            URL(fileURLWithPath: actualPath).resolvingSymlinksInPath().path
+                == URL(fileURLWithPath: record.path).resolvingSymlinksInPath().path
+        else { return }
+        _ = kill(record.pid, SIGTERM)
+        for _ in 0..<20 {
+            if kill(record.pid, 0) != 0 { return }
+            usleep(100_000)
+        }
+        _ = kill(record.pid, SIGKILL)
+    }
+
     public static func freePort(_ port: Int = 0) throws -> Int {
         guard (0...65535).contains(port) else { throw Problem("端口超出范围。") }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -81,6 +159,8 @@ public enum Engine {
         let controller: Int
         let secret: String
         let tunnel: Bool
+        let directory: URL
+        let executablePath: String
         fileprivate let health: TunnelHealth
         public let audit: ConfigurationAudit
         public func reload(_ profile: Profile) async throws {
@@ -117,17 +197,33 @@ public enum Engine {
             defer { try? FileManager.default.removeItem(at: file) }
             try audit.listener?.checkVacant()
             try child.launch()
-            for _ in 0..<150 {
-                guard process.isRunning else { throw Problem("内核提前退出，请查看日志。") }
-                if let version = try? await api.version(), Loopback.acceptsSOCKS(port: port),
-                    !tunnel || health.ready
-                {
-                    try await checkListener()
-                    return version
+            let pid = process.processIdentifier
+            if let started = Engine.processStartTime(pid) {
+                let record = CorePIDRecord(
+                    pid: pid, startedSec: started.0, startedUsec: started.1, path: executablePath)
+                if let data = try? JSONEncoder().encode(record) {
+                    let url = Engine.pidFile(in: directory)
+                    _ = FileManager.default.createFile(
+                        atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
                 }
-                try await Task.sleep(for: .milliseconds(100))
             }
-            throw Problem("控制器或混合端口未就绪，请检查端口占用和日志。")
+            do {
+                for _ in 0..<150 {
+                    try Task.checkCancellation()
+                    guard process.isRunning else { throw Problem("内核提前退出，请查看日志。") }
+                    if let version = try? await api.version(), Loopback.acceptsSOCKS(port: port),
+                        !tunnel || health.ready
+                    {
+                        try await checkListener()
+                        return version
+                    }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                throw Problem("控制器或混合端口未就绪，请检查端口占用和日志。")
+            } catch {
+                stop()
+                throw error
+            }
         }
 
         public let api: Controller
@@ -137,7 +233,15 @@ public enum Engine {
 
         public func stop() {
             child.stop()
+            api.invalidate()
             try? FileManager.default.removeItem(at: file)
+            let url = Engine.pidFile(in: directory)
+            if let data = try? Data(contentsOf: url),
+                let record = try? JSONDecoder().decode(CorePIDRecord.self, from: data),
+                record.pid == process.processIdentifier
+            {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
     }
 
@@ -195,16 +299,24 @@ public enum Engine {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
+            let lines = LineBuffer()
             pipe.fileHandleForReading.readabilityHandler = { handle in
                 let data = handle.availableData
                 if data.isEmpty {
                     handle.readabilityHandler = nil
+                    if let tail = lines.flush() {
+                        if monitoringTunnel { health.append(tail) }
+                        if args.isEmpty { log(tail.replacingOccurrences(of: secret, with: "***")) }
+                    }
                     return
                 }
-                if monitoringTunnel { health.append(String(decoding: data, as: UTF8.self)) }
+                let ready = lines.append(data)
+                guard !ready.isEmpty else { return }
+                let joined = ready.joined(separator: "\n")
+                if monitoringTunnel { health.append(joined + "\n") }
                 // Parser diagnostics may contain the entire YAML line, including credentials.
                 if args.isEmpty {
-                    log(String(decoding: data, as: UTF8.self).replacingOccurrences(of: secret, with: "***"))
+                    log(joined.replacingOccurrences(of: secret, with: "***"))
                 }
             }
             return process
@@ -217,7 +329,8 @@ public enum Engine {
             try Task.checkCancellation()
             return Launch(
                 origin: profile.id, revision: profile.revision, port: port, controller: control, secret: secret,
-                tunnel: tunnelHandle != nil, health: health, audit: result.audit,
+                tunnel: tunnelHandle != nil, directory: directory, executablePath: path, health: health,
+                audit: result.audit,
                 api: Controller(port: control, secret: secret),
                 child: ChildProcess(makeProcess([])), file: file)
         } catch {

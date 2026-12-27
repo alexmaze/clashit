@@ -3,11 +3,23 @@ import SwiftUI
 
 struct KernelSettingsView: View {
     @Bindable var client: Client
+    @LocalState private var portInput = ""
+    @LocalState private var portError: String?
     private var kernel: KernelManager { client.kernel }
     private var locked: Bool { client.running || client.busy || kernel.working }
 
     private func edit(_ action: () throws -> Void) {
         do { try action() } catch { kernel.notice = error.localizedDescription }
+    }
+
+    private func applyPortInput() {
+        let trimmed = portInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Int(trimmed), (1024...65535).contains(value) else {
+            portError = "端口需在 1024–65535 之间。"
+            return
+        }
+        portError = nil
+        if client.port != value { client.port = value }
     }
 
     var body: some View {
@@ -46,8 +58,26 @@ struct KernelSettingsView: View {
             if let text = kernel.notice {
                 Text(text).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            TextField("混合端口", value: $client.port, format: .number.grouping(.never))
+            TextField("混合端口", text: $portInput)
                 .disabled(client.running || client.busy)
+                .onSubmit { applyPortInput() }
+                .onChange(of: portInput) {
+                    let trimmed = portInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let value = Int(trimmed), (1024...65535).contains(value) {
+                        portError = nil
+                        if client.port != value { client.port = value }
+                    } else if !trimmed.isEmpty {
+                        portError = "端口需在 1024–65535 之间。"
+                    }
+                }
+                .onAppear { portInput = String(client.port) }
+                .onChange(of: client.port) {
+                    if portInput != String(client.port) { portInput = String(client.port) }
+                    portError = nil
+                }
+            if let portError {
+                Text(portError).font(.callout).foregroundStyle(.orange)
+            }
             HStack {
                 Button("恢复默认端口") { client.port = 7890 }
                 Button("选择空闲端口") {

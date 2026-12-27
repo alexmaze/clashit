@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Network
 import SQLite3
 
 public struct UsageDelta: Sendable {
@@ -64,9 +65,11 @@ public final class HistoryStore: @unchecked Sendable {
     private func open(now: Date, calendar: Calendar) throws {
         if db == nil {
             do {
+                try Engine.directory(file.deletingLastPathComponent())
                 guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK
                 else { throw Problem("无法打开流量历史。") }
                 chmod(file.path, 0o600)
+                sqlite3_busy_timeout(db, 2000)
                 try execute(
                     """
                     PRAGMA secure_delete=ON;
@@ -84,7 +87,10 @@ public final class HistoryStore: @unchecked Sendable {
         }
         let cutoff = HistoryRange.all.start(now, calendar)
         if expiredBefore != cutoff {
-            try execute("DELETE FROM usage WHERE hour < \(Int64(cutoff.timeIntervalSince1970))")
+            let stmt = try prepare("DELETE FROM usage WHERE hour < ?")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, Int64(cutoff.timeIntervalSince1970))
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw Problem("清理旧流量历史失败。") }
             expiredBefore = cutoff
         }
     }
@@ -144,17 +150,18 @@ public final class HistoryStore: @unchecked Sendable {
                 do {
                     let cal = Calendar.current
                     try open(now: now, calendar: cal)
-                    if let error = lastError {
-                        lastError = nil
-                        throw error
-                    }
+                    lastError = nil
                     let since = Int64(range.start(now, cal).timeIntervalSince1970)
-                    let match =
-                        "profile='\(profile.uuidString)' AND hour BETWEEN \(since) AND \(Int64(now.timeIntervalSince1970))"
+                    let until = Int64(now.timeIntervalSince1970)
+                    let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
                     var history = TrafficHistory()
                     let stmt = try prepare(
-                        "SELECT hour,down,up FROM usage WHERE \(match) AND dimension='total' ORDER BY hour")
+                        "SELECT hour,down,up FROM usage WHERE profile=? AND hour BETWEEN ? AND ? AND dimension='total' ORDER BY hour"
+                    )
                     defer { sqlite3_finalize(stmt) }
+                    sqlite3_bind_text(stmt, 1, profile.uuidString, -1, copy)
+                    sqlite3_bind_int64(stmt, 2, since)
+                    sqlite3_bind_int64(stmt, 3, until)
                     while sqlite3_step(stmt) == SQLITE_ROW {
                         let date = Date(timeIntervalSince1970: Double(sqlite3_column_int64(stmt, 0)))
                         let day = range == .today ? date : cal.startOfDay(for: date)
@@ -165,11 +172,15 @@ public final class HistoryStore: @unchecked Sendable {
                                 upload: (last?.upload ?? 0) + sqlite3_column_int64(stmt, 2)))
                     }
                     let ranked = try prepare(
-                        "SELECT label,sum(down),sum(up),sum(samples) FROM usage WHERE \(match) AND dimension='\(dimension.rawValue)' GROUP BY label ORDER BY sum(down+up) DESC,label"
+                        "SELECT label,sum(down),sum(up),sum(samples) FROM usage WHERE profile=? AND hour BETWEEN ? AND ? AND dimension=? GROUP BY label ORDER BY sum(down+up) DESC,label"
                     )
                     defer { sqlite3_finalize(ranked) }
+                    sqlite3_bind_text(ranked, 1, profile.uuidString, -1, copy)
+                    sqlite3_bind_int64(ranked, 2, since)
+                    sqlite3_bind_int64(ranked, 3, until)
+                    sqlite3_bind_text(ranked, 4, dimension.rawValue, -1, copy)
                     while sqlite3_step(ranked) == SQLITE_ROW {
-                        let label = String(cString: sqlite3_column_text(ranked, 0))
+                        let label = sqlite3_column_text(ranked, 0).map { String(cString: $0) } ?? "未知"
                         history.rows.append(
                             Usage(
                                 id: label, download: sqlite3_column_int64(ranked, 1),
@@ -188,7 +199,7 @@ extension TrafficDimension {
         if self == .host {
             guard let host = c.metadata.host?.lowercased(), !host.isEmpty,
                 host.rangeOfCharacter(from: CharacterSet(charactersIn: "/:?#@")) == nil,
-                inet_addr(host) == INADDR_NONE
+                IPv4Address(host) == nil, IPv6Address(host) == nil
             else { return "未知域名" }
             return String(host.prefix(253))
         }

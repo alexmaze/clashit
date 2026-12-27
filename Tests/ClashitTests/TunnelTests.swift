@@ -22,6 +22,13 @@ import TunnelKit
     #expect(try usesTunnel("203.0.114.1/32"))
     #expect(throws: TunnelError.self) { try NetworkPrefix.routes(excluding: ["bad/32"]) }
     #expect(throws: TunnelError.self) { try NetworkPrefix("192.168.3.2/33") }
+
+    let defaultProbe = try NetworkPrefix.samplePublicHost(excluding: [])
+    #expect(defaultProbe.host == "8.8.8.8" && !defaultProbe.ipv6)
+    let customProbe = try NetworkPrefix.samplePublicHost(excluding: ["8.8.8.0/24"])
+    #expect(customProbe.host != "8.8.8.8" && !customProbe.ipv6)
+    let v6Probe = try NetworkPrefix.samplePublicHost(excluding: ["0.0.0.0/0"])
+    #expect(v6Probe.ipv6 && v6Probe.host.contains(":"))
 }
 
 @MainActor @Test func previewSwitchAndLatencyReset() async throws {
@@ -44,6 +51,21 @@ import TunnelKit
         view.layoutSubtreeIfNeeded()
         #expect(view.fittingSize.width >= 900)
     }
+    let prefs = NSHostingView(rootView: Preferences(client: client))
+    prefs.frame = NSRect(x: 0, y: 0, width: 540, height: 720)
+    prefs.layoutSubtreeIfNeeded()
+    #expect(prefs.fittingSize.width >= 520)
+
+    #expect(LogEntry("level=debug msg=\"probe\"").level == "调试")
+    #expect(LogEntry("level=warning msg=\"warn\"").level == "警告")
+    #expect(LogEntry("level=error msg=\"err\"").level == "错误")
+
+    #expect(!AppUpdateState.canReplaceBundle(at: URL(fileURLWithPath: "/Volumes/Clashit/Clashit.app")))
+    #expect(!AppUpdateState.canReplaceBundle(at: URL(fileURLWithPath: "/private/var/folders/AppTranslocation/abc/d/Clashit.app")))
+    #expect(!AppUpdateState.canReplaceBundle(at: URL(fileURLWithPath: "/tmp/not-an-app")))
+    let writableApp = dir.appendingPathComponent("Clashit.app", isDirectory: true)
+    try FileManager.default.createDirectory(at: writableApp, withIntermediateDirectories: true)
+    #expect(AppUpdateState.canReplaceBundle(at: writableApp))
 }
 
 private final class TestTunnelPeer: NSObject, NSXPCListenerDelegate, TunnelProtocol, @unchecked Sendable {

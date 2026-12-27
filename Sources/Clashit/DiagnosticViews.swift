@@ -101,10 +101,13 @@ struct DiagnosisPanel: View {
                     }
                 }
                 if !client.builtIn {
+                    let suggested = client.suggestedNode.flatMap { names.contains($0) ? $0 : nil } ?? names.first
+                    let verifiedNode: String? =
+                        if let current = client.nodeResult?.node, names.contains(current) { current } else { nil }
                     let node =
-                        client.nodeResult?.node
+                        verifiedNode
                         ?? (names.contains(client.diagnosticNode)
-                            ? client.diagnosticNode : client.suggestedNode ?? "")
+                            ? client.diagnosticNode : suggested ?? "")
                     let isIP = client.offline?.usesIPAddress(node) == true
                     HStack {
                         Picker(
@@ -137,7 +140,8 @@ struct DiagnosisPanel: View {
                 HStack {
                     Text("内核维护").foregroundStyle(.secondary)
                     Spacer()
-                    Button("清理 DNS 缓存") { maintain(false) }
+                    Button("清理 DNS 缓存") { maintain(.dns) }
+                    Button("清理 Fake-IP 缓存") { maintain(.fakeIP) }
                     Button("更新地理数据库…") { confirmGeo = true }
                 }.disabled(!client.running)
             }.disabled(client.busy)
@@ -145,14 +149,32 @@ struct DiagnosisPanel: View {
             url = client.probeTarget.url.absoluteString
             seconds = client.probeTarget.milliseconds / 1000
         }.confirmationDialog("通过 Mihomo 下载并更新当前配置的地理数据库？", isPresented: $confirmGeo) {
-            Button("更新数据库") { maintain(true) }
+            Button("更新数据库") { maintain(.geo) }
         }
     }
-    private func maintain(_ geo: Bool) {
+    private enum Maintenance { case dns, fakeIP, geo }
+    private func maintain(_ action: Maintenance) {
         guard let item = client.launch else { return }
-        client.job(geo ? "更新地理数据库" : "清理 DNS 缓存") {
-            if geo { try await item.api.updateGeo() } else { try await item.api.flushDNS() }
-            client.toast(geo ? "地理数据库已更新" : "DNS 缓存已清理")
+        let title: String
+        let done: String
+        switch action {
+        case .dns:
+            title = "清理 DNS 缓存"
+            done = "DNS 缓存已清理"
+        case .fakeIP:
+            title = "清理 Fake-IP 缓存"
+            done = "Fake-IP 缓存已清理"
+        case .geo:
+            title = "更新地理数据库"
+            done = "地理数据库已更新"
+        }
+        client.job(title) {
+            switch action {
+            case .dns: try await item.api.flushDNS()
+            case .fakeIP: try await item.api.flushFakeIP()
+            case .geo: try await item.api.updateGeo()
+            }
+            client.toast(done)
         }
     }
 }

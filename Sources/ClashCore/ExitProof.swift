@@ -78,15 +78,15 @@ public enum ExitProof {
 
     // A local fake-IP answer alone does not identify a failed dial. Observe
     // the actual child (not a system-wide socket list) during the same request.
-    private static func peers(pid: Int32, port: Int) async -> Set<String> {
+    private static func peers(pid: Int32, port: Int, udp: Bool) async -> Set<String> {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        task.arguments = ["-nP", "-a", "-p", String(pid), "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-Fn"]
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = FileHandle.nullDevice
-        guard (try? await ChildProcess(task).run(timeout: 2)) == true else { return [] }
-        let data = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        task.arguments =
+            udp
+            ? ["-nP", "-a", "-p", String(pid), "-iUDP:\(port)", "-Fn"]
+            : ["-nP", "-a", "-p", String(pid), "-iTCP:\(port)", "-sTCP:ESTABLISHED", "-Fn"]
+        guard let result = try? await ChildProcess(task).runCapturing(timeout: 2), result.ok else { return [] }
+        let data = String(decoding: result.stdout, as: UTF8.self)
         return Set(
             data.split(separator: "\n").compactMap { line -> String? in
                 guard let arrow = line.range(of: "->"), line.hasSuffix(":\(port)") else { return nil }
@@ -104,8 +104,15 @@ public enum ExitProof {
         let watcher = Task {
             var matches = [Int: Statistics.Connection]()
             var observations = [Int: Task<Set<String>, Never>]()
+            var consecutiveErrors = 0
             while !Task.isCancelled {
-                guard let snapshot = try? await item.api.statistics() else { break }
+                guard let snapshot = try? await item.api.statistics() else {
+                    consecutiveErrors += 1
+                    if consecutiveErrors >= 3 { break }
+                    try? await Task.sleep(for: .milliseconds(15))
+                    continue
+                }
+                consecutiveErrors = 0
                 for c in snapshot.connections ?? [] where !seen.contains(c.id) {
                     guard let port = Int(c.metadata.sourcePort ?? ""), let chain = c.chains, !chain.isEmpty else {
                         continue
@@ -117,10 +124,10 @@ public enum ExitProof {
                     }
                     matches[port] = c
                     if observations[port] == nil, let node = chain.first,
-                        let peerPort = item.audit.serverPorts[node]
+                        let peer = item.audit.serverPeers[node]
                     {
                         let pid = item.process.processIdentifier
-                        observations[port] = Task { await peers(pid: pid, port: peerPort) }
+                        observations[port] = Task { await peers(pid: pid, port: peer.port, udp: peer.udp) }
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(15))
@@ -130,7 +137,26 @@ public enum ExitProof {
         defer { watcher.cancel() }
         let local = try await request(path, port: item.port, target: target)
         watcher.cancel()
-        let (matches, observations) = await watcher.value
+        var (matches, observations) = await watcher.value
+        if matches[local] == nil, let snapshot = try? await item.api.statistics() {
+            for c in snapshot.connections ?? [] where !seen.contains(c.id) {
+                guard let port = Int(c.metadata.sourcePort ?? ""), port == local,
+                    let chain = c.chains, !chain.isEmpty
+                else { continue }
+                if path == .tun {
+                    guard c.metadata.type?.lowercased() == "tun" else { continue }
+                } else {
+                    guard c.metadata.host?.lowercased() == target.url.host?.lowercased() else { continue }
+                }
+                matches[port] = c
+                if observations[port] == nil, let node = chain.first,
+                    let peer = item.audit.serverPeers[node]
+                {
+                    let pid = item.process.processIdentifier
+                    observations[port] = Task { await peers(pid: pid, port: peer.port, udp: peer.udp) }
+                }
+            }
+        }
         guard let c = matches[local], let node = c.chains?.first else {
             throw Problem("\(path.rawValue) · 未捕获本次 HTTPS 的实际出口。")
         }
@@ -150,8 +176,9 @@ public enum ExitProof {
             throw Problem("无法确认命中的规则。")
         }
         let destinations = await observations[local]?.value ?? []
-        if item.audit.serverPorts[node] != nil && destinations.isEmpty {
-            throw Problem("Fake-IP · 未捕获所选节点的实际 TCP 拨号，无法验证解析路径。")
+        if let peer = item.audit.serverPeers[node], destinations.isEmpty {
+            let transport = peer.udp ? "UDP" : "TCP"
+            throw Problem("Fake-IP · 未捕获所选节点的实际 \(transport) 拨号，无法验证解析路径。")
         }
         return Sample(node: node, rule: c.rule, destinations: destinations)
     }

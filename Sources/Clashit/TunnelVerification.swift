@@ -12,18 +12,17 @@ enum TunnelVerification {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: path)
         task.arguments = args
-        let output = Pipe()
-        task.standardOutput = output
         task.standardInput = FileHandle.nullDevice
-        task.standardError = FileHandle.nullDevice
-        guard try await ChildProcess(task).run(timeout: 6) else {
+        let result = try await ChildProcess(task).runCapturing(timeout: 6)
+        guard result.ok else {
             throw Problem("验收命令失败或超时 · \(task.executableURL!.lastPathComponent)")
         }
-        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        return String(decoding: result.stdout, as: UTF8.self)
     }
 
-    static func route(_ ip: String) async throws -> String {
-        let data = try await run("/sbin/route", ["-n", "get", ip])
+    static func route(_ ip: String, ipv6: Bool = false) async throws -> String {
+        let args = ipv6 ? ["-n", "get", "-inet6", ip] : ["-n", "get", ip]
+        let data = try await run("/sbin/route", args)
         guard
             let name = data.split(separator: "\n").first(where: { $0.contains("interface:") })?
                 .split(separator: " ").last

@@ -125,7 +125,7 @@ struct Destination: View {
                     } else {
                         Image(systemName: client.network.adapter.label.contains("Wi-Fi") ? "wifi" : "network")
                         Text(client.network.adapter.name.isEmpty ? "离线" : client.network.adapter.label)
-                            .lineLimit(1).frame(maxWidth: 110, alignment: .leading).fixedSize()
+                            .lineLimit(1).frame(maxWidth: 110, alignment: .leading)
                     }
                     Divider().frame(height: 11).padding(.horizontal, 3)
                     if let start = client.started {
@@ -210,7 +210,9 @@ private struct TrafficPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(speed == nil ? "—" : n).font(.system(size: 28, weight: .medium)).tracking(-0.65)
                     .monospacedDigit()
-                Text(u + "/s").font(.system(size: 12)).foregroundStyle(Ink.quiet)
+                if speed != nil {
+                    Text(u + "/s").font(.system(size: 12)).foregroundStyle(Ink.quiet)
+                }
             }.lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
             .help("本次监测累计" + name + " " + bytes(total))
@@ -353,7 +355,7 @@ private struct AppLine: View {
                     if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
                 }
                 context.stroke(path, with: .color(target == "DIRECT" ? Ink.up : Ink.down), lineWidth: 1.3)
-            }.frame(width: 96, height: 24).padding(.leading, 10)
+            }.frame(width: 96, height: 24).padding(.leading, 10).accessibilityHidden(true)
         }
         .frame(height: 43).contentShape(Rectangle())
         .background(hovered ? Ink.tone : .clear, in: RoundedRectangle(cornerRadius: 7))

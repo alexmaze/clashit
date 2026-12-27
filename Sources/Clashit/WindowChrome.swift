@@ -111,7 +111,7 @@ struct Sidebar: View {
                 } label: {
                     Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium))
                         .frame(width: 30, height: 30).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(Ink.sub).help("切换边栏 ⌃⌘S")
+                }.buttonStyle(.plain).foregroundStyle(Ink.sub).help("切换边栏 ⌃⌘S").accessibilityLabel("切换边栏")
                 if compact { Spacer() }
             }
             .frame(height: ChromeLayout.sidebarRowHeight)
@@ -148,11 +148,13 @@ struct Sidebar: View {
                     Spacer(minLength: 2)
                 }
                 SettingsLink { Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 26, height: 28) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.sub).help("设置 ⌘,")
+                    .buttonStyle(.plain).foregroundStyle(Ink.sub).help("设置 ⌘,").accessibilityLabel("打开设置")
                     .overlay(alignment: .topTrailing) {
-                        if client.kernel.managed && (client.kernel.offered != nil || client.kernel.state.pending != nil) {
+                        let hasKernelUpdate =
+                            client.kernel.managed && (client.kernel.offered != nil || client.kernel.state.pending != nil)
+                        if hasKernelUpdate || client.appUpdate.available != nil || client.appUpdate.staged != nil {
                             Circle().fill(Ink.blue).frame(width: 7, height: 7).allowsHitTesting(false)
-                                .accessibilityLabel("有内核更新")
+                                .accessibilityLabel("有可用更新")
                         }
                     }
             }.padding(.horizontal, 6).padding(.vertical, 15)
@@ -271,7 +273,7 @@ struct WindowHeader: View {
                         searchFocused = true
                     } label: {
                         Image(systemName: "magnifyingglass").font(.callout)
-                    }.buttonStyle(.plain).help("搜索 ⌘F").keyboardShortcut("f")
+                    }.buttonStyle(.plain).help("搜索 ⌘F").keyboardShortcut("f").accessibilityLabel("聚焦搜索")
                     TextField(prompt, text: $client.search).textFieldStyle(.plain).font(.callout)
                         .focused($searchFocused).onExitCommand {
                             if client.search.isEmpty { searchFocused = false } else { client.search = "" }
@@ -281,7 +283,7 @@ struct WindowHeader: View {
                             client.search = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityLabel("清空搜索")
                     }
                 }.padding(.horizontal, 10).frame(width: 163, height: 30).foregroundStyle(Ink.sub).background(
                     Ink.tone, in: Capsule())

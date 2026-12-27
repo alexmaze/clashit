@@ -32,11 +32,9 @@ extension DNSAuthorization {
             task.arguments =
                 ["-nP", "-a", "-p", String(pid), "-i\(proto):\(port)", "-Fn"]
                 + (proto == "TCP" ? ["-sTCP:LISTEN"] : [])
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = FileHandle.nullDevice
-            guard try await ChildProcess(task).run(timeout: 3),
-                String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let result = try await ChildProcess(task).runCapturing(timeout: 3)
+            guard result.ok,
+                String(decoding: result.stdout, as: UTF8.self)
                     .split(separator: "\n").contains(Substring("n" + address))
             else { throw Problem("dns.listen · 未确认当前内核持有 \(address) 的 \(proto) 监听。") }
         }
@@ -67,14 +65,12 @@ struct ResolverEndpoint: Sendable, Equatable {
             "+short", "+tries=1", "+time=2", tcp ? "+tcp" : "+notcp", "@" + host, "-p", String(port), "-f", "-",
         ]
         let input = Pipe()
-        let output = Pipe()
         task.standardInput = input
-        task.standardOutput = output
-        task.standardError = FileHandle.nullDevice
         try input.fileHandleForWriting.write(contentsOf: Data((domain + " " + type + "\n").utf8))
         try input.fileHandleForWriting.close()
-        guard try await ChildProcess(task).run(timeout: 4) else { throw Problem("本机 DNS 端口 \(port) 未响应。") }
-        let answers = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let result = try await ChildProcess(task).runCapturing(timeout: 4)
+        guard result.ok else { throw Problem("本机 DNS 端口 \(port) 未响应。") }
+        let answers = String(decoding: result.stdout, as: UTF8.self)
             .split(separator: "\n").map(String.init).filter { IPv4Address($0) != nil || IPv6Address($0) != nil }
         return answers
     }

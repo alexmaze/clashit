@@ -194,6 +194,9 @@ struct ProfileReview: View {
                         }.frame(maxWidth: 285)
                     }
                 }
+                if mode == .global && !nodes.isEmpty && node.isEmpty {
+                    Text("请先选择一个全局出口节点，然后再启动验证。").font(.callout).foregroundStyle(.orange)
+                }
             }
             Text(
                 client.running

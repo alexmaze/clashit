@@ -23,6 +23,18 @@ public enum TunnelService {
             .resolvingSymlinksInPath()
     }
 
+    private static func configuredTeamID(relativeTo executable: URL) -> String? {
+        let infoURL = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+            "Info.plist")
+        guard let data = try? Data(contentsOf: infoURL),
+            let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+            let team = (plist["ClashitTeamIdentifier"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !team.isEmpty,
+            team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil
+        else { return nil }
+        return team
+    }
+
     public static func requirement(forPeer peer: String) throws -> String {
         let executable = try executableURL()
         let url = executable.deletingLastPathComponent().appendingPathComponent(peer)
@@ -31,16 +43,31 @@ public enum TunnelService {
         else {
             throw TunnelError("应用内缺少可验证的组件 \(peer)。请检查安装位置。")
         }
+        let teamID = configuredTeamID(relativeTo: executable)
+        let bundleIdentifier = peer == "ClashitTunnel" ? name : "app.clashit.macos"
+        var anchorReq: SecRequirement?
+        if let teamID {
+            let anchorText =
+                "identifier \"\(bundleIdentifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
+            guard SecRequirementCreateWithString(anchorText as CFString, [], &anchorReq) == errSecSuccess else {
+                throw TunnelError("无法构造组件签名校验要求。")
+            }
+        }
         var code: SecStaticCode?
         var info: CFDictionary?
         guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
-            SecStaticCodeCheckValidity(code, [], nil) == errSecSuccess,
+            SecStaticCodeCheckValidity(code, [], anchorReq) == errSecSuccess,
             SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info)
                 == errSecSuccess,
             let details = info as? [String: Any], let hash = details[kSecCodeInfoUnique as String] as? Data,
             !hash.isEmpty
         else { throw TunnelError("无法验证随应用提供的组件签名，请使用完整的 Clashit.app。") }
-        return "cdhash H\"" + hash.map { String(format: "%02x", $0) }.joined() + "\""
+        let cdhash = "cdhash H\"" + hash.map { String(format: "%02x", $0) }.joined() + "\""
+        if let teamID {
+            return
+                "identifier \"\(bundleIdentifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\" and \(cdhash)"
+        }
+        return cdhash
     }
 }
 
@@ -88,6 +115,33 @@ public struct NetworkPrefix: Sendable, Hashable {
         right.bytes[length / 8] |= 128 >> (length % 8)
         return left.subtract(hole) + right.subtract(hole)
     }
+    public var sampleHost: String {
+        var hostBytes = bytes
+        if length < bytes.count * 8 {
+            hostBytes[hostBytes.count - 1] |= 1
+        }
+        var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        _ = hostBytes.withUnsafeBytes {
+            inet_ntop(ipv6 ? AF_INET6 : AF_INET, $0.baseAddress, &text, socklen_t(INET6_ADDRSTRLEN))
+        }
+        return String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    public static func samplePublicHost(excluding custom: [String]) throws -> (host: String, ipv6: Bool) {
+        let routes = try Self.routes(excluding: custom)
+        let preferred = try Self("8.8.8.8/32")
+        if routes.contains(where: { $0.contains(preferred) }) {
+            return ("8.8.8.8", false)
+        }
+        if let v4 = routes.first(where: { !$0.ipv6 }) {
+            return (v4.sampleHost, false)
+        }
+        if let v6 = routes.first(where: { $0.ipv6 }) {
+            return (v6.sampleHost, true)
+        }
+        throw TunnelError("排除项覆盖了所有互联网地址。")
+    }
+
     // Never replace the default route. Only install more specific public prefixes.
     public static func routes(excluding custom: [String]) throws -> [NetworkPrefix] {
         guard custom.count <= 32 else { throw TunnelError("最多设置 32 个排除网段。") }

@@ -7,6 +7,7 @@ struct MenuContent: View {
     let client: Client
 
     private func show(_ page: Page) {
+        client.ensureRegularActivationPolicy()
         client.page = page
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
@@ -39,6 +40,8 @@ struct MenuContent: View {
         .background(alignment: .top) {
             LandscapeView(scene: client.landscape, night: scheme == .dark).equatable().frame(height: 126)
         }.background(Ink.sheet)
+        .onAppear { client.menuPopoverVisible = true }
+        .onDisappear { client.menuPopoverVisible = false }
     }
 
     private var traffic: some View {
@@ -52,15 +55,22 @@ struct MenuContent: View {
             }.font(.callout.monospacedDigit()).frame(height: 16)
             Group {
                 if let error = client.message {
-                    Button {
-                        show(.logs)
-                    } label: {
-                        HStack {
-                            Image(systemName: "exclamationmark.triangle")
-                            Text(error).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right")
-                        }.foregroundStyle(.orange).contentShape(Rectangle())
-                    }.buttonStyle(.plain).help(error)
+                    HStack(spacing: 6) {
+                        Button {
+                            show(.logs)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle")
+                                Text(error).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "chevron.right")
+                            }.foregroundStyle(.orange).contentShape(Rectangle())
+                        }.buttonStyle(.plain).help(error)
+                        Button {
+                            client.message = nil
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.quiet)
+                        }.buttonStyle(.plain).help("忽略提示").accessibilityLabel("忽略错误提示")
+                    }
                 } else {
                     Scope(points: points, seconds: 60, compact: true)
                 }
@@ -111,6 +121,8 @@ struct MenuContent: View {
             }.disabled(client.busy || !client.running).help(client.running ? "切换节点" : "启动内核后可切换节点")
             Spacer(minLength: 0)
             Button {
+                client.connectionQuery = ""
+                client.includeRecent = false
                 show(.connections)
             } label: {
                 HStack(spacing: 6) {
@@ -145,11 +157,13 @@ struct MenuContent: View {
             Spacer()
             TunnelSwitch(client: client).controlSize(.mini)
             SettingsLink { Image(systemName: "gearshape") }
+                .simultaneousGesture(TapGesture().onEnded { client.ensureRegularActivationPolicy() })
+                .help("设置 ⌘,").accessibilityLabel("打开设置")
             Button {
                 NSApp.terminate(nil)
             } label: {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
-            }.help("退出 Clashit")
+            }.help("退出 Clashit").accessibilityLabel("退出 Clashit")
         }.buttonStyle(.borderless)
     }
 }

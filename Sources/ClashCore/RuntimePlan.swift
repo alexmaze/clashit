@@ -27,13 +27,18 @@ public struct ConfigFinding: Sendable, Equatable {
     public let detail: String
 }
 
+struct PeerExpectation: Sendable, Equatable {
+    let port: Int
+    let udp: Bool
+}
+
 public struct ConfigurationAudit: Sendable {
     public internal(set) var rows: [ConfigFinding] = []
     public internal(set) var sourceRows: [ConfigFinding] = []
     public internal(set) var listener: DNSAuthorization?
     var resolvers: [ResolverEndpoint] = []
     var fakeRange: String?
-    var serverPorts: [String: Int] = [:]
+    var serverPeers: [String: PeerExpectation] = [:]
     public var externalResolvers: [String] { resolvers.map { $0.host + ":" + String($0.port) } }
     public internal(set) var nodeUsesListener = false
     public internal(set) var dynamicResources = false
@@ -69,7 +74,8 @@ extension Configuration {
     private static func requireOriginal(_ root: Node) throws {
         if root["secret"]?.string.flatMap(UUID.init(uuidString:)) != nil,
             root["external-controller"]?.string?.hasPrefix("127.0.0.1:") == true,
-            root["mixed-port"] != nil, root["profile"]?["store-selected"]?.bool == true
+            root["mixed-port"] != nil, root["profile"]?["store-selected"]?.bool == true,
+            root["allow-lan"]?.bool == false, root["bind-address"]?.string == "127.0.0.1"
         {
             throw Problem("检测到运行副本，请重新下载订阅或导入本地源文件。")
         }
@@ -249,9 +255,10 @@ extension Configuration {
                     if let path = provider["path"]?.string {
                         let parts = path.split(separator: "/")
                         let canonical = parts.filter { $0 != "." }.joined(separator: "/").lowercased()
+                        let leaf = parts.last?.lowercased()
                         if canonical.isEmpty || !cacheFiles.insert(canonical).inserted || path.hasPrefix("/")
                             || path.contains("\\") || parts.contains("..") || path.hasPrefix("~")
-                            || parts.last == "cache.db" || parts.last?.hasPrefix("runtime-") == true
+                            || leaf == "cache.db" || leaf?.hasPrefix("runtime-") == true
                         {
                             audit.note("\(name).path", .conflict, "缓存路径超出独立的配置目录或与内核文件冲突。")
                         }
@@ -271,7 +278,7 @@ extension Configuration {
             let tun: Node = [
                 "enable": "true", "stack": "gvisor", "auto-route": "false",
                 "auto-detect-interface": "true", "file-descriptor": "3", "mtu": "1500",
-                "dns-hijack": usesResolver ? ["0.0.0.0:53"] : Node([Node]()),
+                "dns-hijack": usesResolver ? ["any:53", "tcp://any:53"] : Node([Node]()),
                 "inet6-address": ["fdfe:dcba:9876::1/126"],
             ]
             pairs += [(Node("log-level"), Node("info")), (Node("tun"), tun)]

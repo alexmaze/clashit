@@ -116,8 +116,18 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
     }
 
     public mutating func schedule(_ id: UUID, hours: Int?) {
+        guard trial == nil else { return }
         for i in verified.indices where verified[i].id == id { verified[i].refreshHours = hours }
         for i in pending.indices where pending[i].profile.id == id { pending[i].profile.refreshHours = hours }
+    }
+
+    public mutating func rename(_ id: UUID, to rawName: String) throws {
+        guard trial == nil else { throw Problem("正在切换配置，请稍后再重命名。") }
+        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw Problem("配置名称不能为空。") }
+        for i in verified.indices where verified[i].id == id { verified[i].name = name }
+        for i in history.indices where history[i].id == id { history[i].name = name }
+        for i in pending.indices where pending[i].profile.id == id { pending[i].profile.name = name }
     }
     public mutating func discard(_ id: UUID) {
         guard trial == nil else { return }
