@@ -1,0 +1,28 @@
+name: Feature Request / 功能建议
+description: Suggest an improvement or new feature for Clashit / 提出新功能或体验改进建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation / 场景与痛点
+      description: What problem does this solve, or what workflow are you trying to improve? / 你希望解决什么问题或优化什么使用场景？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / 期望方案
+      description: Describe how you envision this working in Clashit. / 描述你期望的交互或实现方式。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered / 替代方案或补充说明
+      description: Any workarounds, design references, or constraints to keep in mind. / 可选：你考虑过的其他方案或补充上下文。
+    validations:
+      required: false

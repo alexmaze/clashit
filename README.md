@@ -1,95 +1,129 @@
-# Clashit 0.5.0 候选版 · 霁蓝 Alpine
+<div align="center">
 
-为 macOS 14+ 编写的原生 Mihomo 客户端。Swift 6、SwiftUI、AppKit、SystemConfiguration。只管理自己启动的 Mihomo 子进程，保留单独运行的其他客户端和内核。
+<img src="docs/assets/icon.png" alt="Clashit icon" width="112" height="112" />
 
-## 0.5.0 使用说明
+# Clashit
 
-- 侧栏使用「峰线」字标与不透明实色。在「设置 → 外观」切换霁蓝、松绿、鸢紫、琥珀、蔷薇与石墨，明暗模式独立设置。
-- 停机时「策略组」和「分流规则」只读展示本地能确定的定义，远程集合需启动后加载。开启内核后可单独刷新集合，代理集合还可发起健康检查。
-- 新版将配置分为待处理、已选版本和已验证历史版本。旧库缺少可信的原文来源标记，升级时请在「配置文件」重新获取订阅或导入本地源文件。旧版的系统 DNS 补丁、授权和运行副本不会生效。已有待处理项且尚未选定时，启动开关会引导至审查页面。
-- 在「配置文件 → 审查」查看原文摘要、预计生效的字段和上次验证结果。首次启动本机 DNS 需要明确同意。通配地址会先显示收窄到回环的差异，拒绝后不会启动监听。同机其他应用也可以查询该端口。可在停止内核后撤销授权。
-- 选择规则或全局模式并启用。全局模式可固定静态节点。通过 HTTPS 测试目标的实际连接核对 HTTP 和 SOCKS5 出口，接管已开启时还要复核系统代理或 TUN。可用「详情 → 复核当前出口」重新检查。规则把测试站送往直连时，不登记为代理验证成功。
-- 在「策略组」右键静态节点，或从「网络诊断」选择目标，单独测试当前内核的节点连接。此操作不创建第二个内核，也不改写节点 DNS。
-- 「请求查看器」支持关键字、协议、进程和策略组合筛选。批量断开只处理确认前记录下来的活动连接。CSV 仅保留状态、协议、单次导出代号和字节数。
-- 「流量统计」按配置展示今天、近 7 天、本月或近 30 天的数据。总量来自 Mihomo 计数器，排行来自连接快照，短连接可能遗漏。总量不包含未经过该内核的网卡流量。应用在本机工作目录的 traffic.sqlite3 保存小时级汇总，包含进程名、策略名和域名，不保存单条请求、完整 URL 或正文。数据库未单独加密。默认保留今天和此前 29 个本地自然日。可在流量页清除所有配置的历史。
+**A native macOS Mihomo (Clash Meta) client crafted with Swift 6 & SwiftUI.**
 
-### Mihomo 内核管理
+Privilege-separated TUN · Encrypted profile vault · Managed core & auto-rollback · Live traffic monitor
 
-- 在「设置 → 本机内核」选择「Clashit 托管」或「外部内核」。首次安装和旧版首次迁移默认使用托管模式。旧路径保留，停机后可切回。外部模式由用户维护，不会触发托管版本的检查、下载或替换。
-- 托管模式随应用提供可离线使用的 Mihomo。运行期间默认每 24 小时检查一次 [Mihomo 官方正式版](https://github.com/MetaCubeX/mihomo/releases)。可关闭自动检查，或随时点击「检查更新」。齿轮上的蓝点表示发现新版或已有待应用版本。
-- 点击「一键升级」后才下载。客户端按 CPU 架构选择压缩包，核对 GitHub 发布摘要和本机可执行文件，再预检配置。运行时可选「立即重启并应用」或「下次启动时应用」。延后更新只在手动开启内核时生效，切换 TUN、试用配置或回环实测继续用原版本。可取消待应用版本。
-- 立即应用会中断现有连接，客户端尝试恢复模式、节点和原来的接管方式。试用期间本机内核启动失败、异常退出或未就绪会尝试恢复原版。使用已选配置时，本机检查成功后会通过当前 HTTP 代理复测网络诊断目标。外网超时不触发自动回滚，必要时在「切换到保留版本」中手动回退。回退后暂停提醒已回退的版本，仍可手动检查。换网或系统代理被其他程序改变时，请核对接管状态。
-- 下载版本保存在 `~/Library/Application Support/Clashit/Kernels/`。保留当前版、上一可用版和包内内核，切换期间另保留候选文件。回退内核不更改订阅与配置历史。详情见[内核验收清单](docs/Kernel-Acceptance.md)。
+<p>
+  <a href="README.md"><strong>English</strong></a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-### TUN 智能接管
+<p>
+  <a href="https://github.com/alexmaze/clashit/actions/workflows/ci.yml"><img src="https://github.com/alexmaze/clashit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/alexmaze/clashit/releases"><img src="https://img.shields.io/github/v/release/alexmaze/clashit?display_name=tag&color=205fb9" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-000000?logo=apple&logoColor=white" alt="macOS 14+" />
+  <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg" alt="License: GPL-3.0" /></a>
+</p>
 
-请使用安装到「应用程序」的 Clashit.app。仅使用普通代理无需 TUN 服务。可在「设置 → TUN 智能接管」单独注册辅助服务，也可运行内核后从概览或菜单栏开启 TUN。注册本身不切换代理或路由。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-en-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/overview-en-light.png" />
+  <img src="docs/assets/overview-en-light.png" alt="Clashit Overview" width="860" />
+</picture>
 
-1. 点击「注册辅助服务」并确认。在 macOS「系统设置 → 通用 → 登录项与扩展」允许 Clashit 或 ClashitTunnel 在后台运行。
-2. 回到 Clashit。显示「已授权」表示系统允许服务启动。启动内核并打开 TUN 开关后，客户端会另行验证服务连接、虚拟网卡和内核。切换会重启本应用的用户态内核并中断现有连接。
-3. 如果系统在更新后要求重新批准，请核对当前运行的是「应用程序」内的版本。临时签名的辅助程序变动后，系统可能撤回旧版本的批准。无法启动时，记录对应的错误域和编号。服务可在设置中移除。
+</div>
 
-用户主动请求注册时，客户端会检查内嵌程序及其描述文件。系统查不到记录（`.notFound`）或尚未注册（`.notRegistered`）时尝试注册一次。等待批准时不会重复注册。
+---
 
-- 辅助服务只创建 utun 虚拟网卡并设置地址与路由。它通过 XPC 交给普通用户启动的 Mihomo 一个文件描述符。服务不接收订阅、可执行路径和命令。通信双方验证同一应用包内对端的代码签名，辅助服务限制为当前控制台用户。
-- 需要支持 macOS 外部 TUN 文件描述符和 gVisor 的 Mihomo。只在确认内核监听相应描述符后接管路由。默认排除本机、私网、链路本地、运营商共享网段和组播等地址，IPv6 只接管 2000::/3。可在设置中以 CIDR 追加排除项。已有其他系统代理或 VPN 时应先检查冲突。
-- 关闭 TUN 会保留服务注册。开启前已由 Clashit 设置系统代理时，关闭后检查网络服务、网络地址及代理配置是否变化，再恢复。停机或退出时释放接管。若切换失败，检查网络诊断及事件日志。
-- 本地临时签名不能替代 Developer ID 分发签名或公证。安装位置、签名和管理员授权都可能影响服务可用性。修改应用包后请重新签名。发布前需在目标 Mac 验收系统授权、路由接管、局域网绕过、休眠唤醒、异常退出和恢复。
+Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://github.com/MetaCubeX/mihomo), built natively with Swift 6, SwiftUI, AppKit, and SystemConfiguration. It manages only the Mihomo subprocess it launches—leaving any other proxy clients or standalone cores untouched.
 
+## Highlights
 
-## 霁蓝界面
+- **Native Alpine UI & Themes** — Six opaque sidebar themes (*Alpine, Jade, Violet, Amber, Rose, Graphite*), independent Light/Dark appearance, five SwiftUI-drawn regional landscapes matched locally from the active outlet name, live 1/5/10-minute traffic oscilloscope, menu bar popover with optional live speed readout, and live **English / 简体中文** switching.
+- **Managed Mihomo Core & Built-in App Updater** — Ships with an offline-ready Mihomo binary (or switch to your own external binary). Checks official releases every 24h, verifies SHA-256 digests and CPU architecture, pre-flights your config, supports immediate or deferred activation, and automatically rolls back if a new core fails to start. Clashit itself also checks GitHub Releases with SHA-256, architecture, and strict code-signing verification.
+- **Privilege-Separated TUN Smart Takeover** — Optional `ClashitTunnel` LaunchDaemon registered via `SMAppService`. The helper only allocates `utun` and configures routes over XPC—it never sees subscriptions, YAML, or shell commands. Excludes loopback, LAN, link-local, CGNAT, and multicast ranges by default, supports custom CIDR exclusions, and cleanly restores System Proxy on disable.
+- **Encrypted Profile Vault & Safe Review** — Profiles, overrides, authorizations, and verification records are encrypted at rest with **AES-GCM** (`library.sealed`) using a key in your macOS Login Keychain. Subscription updates (HTTPS only, ≤ 8 MB) stage for review instead of silently overwriting active configs; local DNS listeners require explicit consent with wildcard binds narrowed to loopback; changes activate transactionally with automatic rollback.
+- **Deep Observability & Built-in Diagnostics** — Multi-filter Request Viewer (live + 500 recent connections, batch close, sanitized CSV export), 30-day hourly traffic history (`traffic.sqlite3`) by process, policy, and domain, concurrent latency benchmarks, single-node DNS/connection checks, Exit Proof verification, and a zero-internet 1.2 MB **Loopback Self-Test**.
+- **Seamless macOS Integration** — Launch at Login, optional auto-start restoring your last takeover mode, Hide Dock icon when windows are closed, customizable System Proxy bypass list, sleep/wake and network-change awareness, and full keyboard navigation (`⌘K` Command Palette).
 
-- 右上角的月亮或太阳切换明暗外观，右键可恢复「跟随系统」。在「设置」也可以切换。应用会记住外观和侧栏宽窄。
-- 未启动时，概览标题显示当前配置，点标题可以添加订阅或导入文件。运行时，标题显示默认出口。规则模式优先读取启用的 MATCH 规则，全局模式读取 GLOBAL，直连模式显示本地直连。标题菜单可以直接切换路径中的第一个手动策略组。单条连接以「请求查看器」为准。
-- 雪山、海港、滨海湾、金门大桥和群峰由 SwiftUI 绘制。场景只根据出口名称的地名、常见缩写和旗帜选择，未识别时显示雪山。插画不代表 IP 的实际地理位置。
-- 概览中的实时图表可切换最近 1、5 或 10 分钟。悬停查看采样点，悬停速率查看本次累计。下载使用主题色，上传使用对比色。
-- 有活跃代理连接时，底部按上下行合计速率显示前三个进程，点进程可查看相关请求。「查看全部」进入按进程汇总的流量历史。暂无活跃连接时显示网络环境，网关和 DNS 可在「网络诊断」查看。
-- 菜单栏的山峰镂空表示内核已停止，实心表示内核正在运行。系统代理是否开启请看弹窗中的开关。「显示实时上下行速率」开启后，数字会替代图标。
-- 菜单栏弹窗显示当前出口和最近一分钟的速率。图表下方从左到右依次是内核开关、出站模式和系统代理。下一行可切换配置、选择手动策略组的节点或查看活动连接。启停内核时弹窗保持原位。
+## Gallery
 
-## 一分钟上手
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="46%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/menu-en-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/menu-en-light.png" />
+        <img src="docs/assets/menu-en-light.png" alt="Clashit Menu Bar Popover" width="380" />
+      </picture>
+      <br />
+      <sub><strong>Menu Bar Popover</strong> — live rate curve, core toggle, routing mode, System Proxy & TUN</sub>
+    </td>
+    <td align="center" width="54%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/settings-en-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/settings-en-light.png" />
+        <img src="docs/assets/settings-en-light.png" alt="Clashit Settings & Themes" width="440" />
+      </picture>
+      <br />
+      <sub><strong>Settings</strong> — 6 Alpine themes, live language switching, Launch at Login, TUN & updates</sub>
+    </td>
+  </tr>
+</table>
+</div>
 
-本次安装位置为 `/Applications/Clashit.app`，构建副本位于 `dist/0.5.0/Clashit.app`。请先退出旧版再打开新版。自行运行构建脚本时，默认输出到 `dist/Clashit.app`。
+## Installation
 
-1. 概览页的「本机网络」显示主网络接口的真实收发速率。启动内核后切到「代理流量」，查看 Mihomo 的独立计数。
-2. 没有配置时可点「回环实测」。内置配置会启动本机内核，用 HTTP CONNECT 在两个回环端点间双向传输约 1.2 MB 数据并逐字节校验。测试不访问外网，不开系统代理。内核保留运行，方便查看本次记录。
-3. 进入「请求查看器」，打开已结束连接并搜索 127.0.0.1。选中请求即可查看命中的 IP-CIDR 规则、实际链路与来源。回到「网络诊断」查看建连耗时。⌘R 可停止内核。
-4. 拖入可信的 UTF-8 YAML，或打开「配置文件」添加 HTTPS 订阅。内置直连不包含远程节点。启动后可手动为应用填写 HTTP / SOCKS5 地址，也可按需启用系统代理。
+### Download from GitHub Releases (Apple Silicon)
 
-| 快捷键 | 操作 |
+1. Download the latest `Clashit-v*-arm64.zip` (and optional `SHA256SUMS.txt`) from [GitHub Releases](https://github.com/alexmaze/clashit/releases).
+2. Unzip and move **`Clashit.app`** into `/Applications`.
+3. Launch Clashit from `/Applications`.
+
+> [!NOTE]
+> **Ad-hoc signing & Intel Macs:**
+> - Current GitHub Release builds target **Apple Silicon (`arm64`)** and are **ad-hoc signed** (not notarized with an Apple Developer ID). On first launch, macOS Gatekeeper may block the downloaded app—open **System Settings → Privacy & Security** and click **Open Anyway**, or right-click `Clashit.app` → **Open**.
+> - After replacing an ad-hoc signed build during an update, macOS may ask you to re-approve **Login Keychain** access or re-enable the **TUN helper** in Login Items.
+> - On **Intel (`x86_64`)** Macs, please [build from source](#build-from-source) (the build script automatically fetches and verifies the matching `amd64` Mihomo binary).
+
+## Quick Start
+
+1. **Try the built-in Loopback Self-Test (no subscription needed)** — On the Overview page, click **Loopback Test** (`回环实测`). Clashit launches its bundled Mihomo core offline, transfers ~1.2 MB bidirectionally over HTTP `CONNECT` between two loopback endpoints with byte-for-byte verification, and leaves the core running so you can inspect the traffic in **Requests** and **Diagnostics**—without touching external networks or System Proxy.
+2. **Import a profile** — Drag and drop a trusted UTF-8 YAML file onto the window (`⌘O`), or open **Profiles** to add an HTTPS subscription.
+3. **Review & activate** — Inspect the parsed summary, effective fields, and any local DNS consent prompts in **Profiles → Review**, then activate and press `⌘R` to start the core.
+4. **Route traffic** — Configure apps manually with the mixed HTTP/SOCKS5 port (`127.0.0.1:7890`, falling back to `17890` if occupied), enable **System Proxy**, or turn on **TUN Smart Takeover**.
+
+### Enabling TUN Smart Takeover
+
+Using normal HTTP/SOCKS5 proxy or System Proxy does **not** require the TUN helper. To enable TUN:
+
+1. Ensure `Clashit.app` is installed in `/Applications`.
+2. Open **Settings → TUN Smart Takeover** (`⌘,`) and click **Register Helper Service**.
+3. Allow **Clashit / ClashitTunnel** under **System Settings → General → Login Items & Extensions**.
+4. Return to Clashit—once status shows **Authorized**, toggle **TUN** from the Overview page or Menu Bar.
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
 | --- | --- |
-| ⌘K | 搜索页面、节点、出站模式和终端代理命令，上下键选择，回车执行 |
-| ⌘1 – ⌘8 | 按侧边栏顺序切换页面 |
-| ⌘F | 聚焦请求、策略组、规则或日志页的搜索框，Esc 清空或退出搜索 |
-| ⌃⌘S | 展开或收起侧栏 |
-| ⌘O | 导入 YAML |
-| ⌘R | 启停当前内核 |
-| ⌘, | 修改窗口外观、内核路径、混合端口和菜单栏速率显示 |
-| ⌘Q | 恢复代理并退出。关闭主窗口会保留菜单栏 |
+| `⌘K` | Open Command Palette (pages, proxy nodes, outbound mode, copy shell proxy command) |
+| `⌘1` – `⌘8` | Switch sidebar pages in order |
+| `⌘F` | Focus search in Requests, Proxies, Rules, or Logs (`Esc` to clear / unfocus) |
+| `⌃⌘S` | Collapse or expand the sidebar |
+| `⌘O` | Import a local YAML profile |
+| `⌘R` | Start or stop the Mihomo core |
+| `⌘,` | Open Settings |
+| `⌘Q` | Restore System Proxy and quit (closing the main window keeps Clashit in the menu bar) |
 
-## 网络与配置
+## Security & Privacy Boundaries
 
-- 本机流量采集主路由接口的 64 位计数，切换接口重置本次统计。图表保留最多 600 个样本。采样一般约每秒一次。长时间睡眠或计数回退后从新基线开始。
-- 「请求查看器」记录 Mihomo 活动连接，最多回看本次运行中最近结束的 500 条连接。这里的请求粒度是连接，不能查看 TLS 明文或 HTTP 正文。进程名依赖内核返回。内置回环实测仅在双方地址和端口匹配且内核未提供进程时补上客户端进程名。按进程、策略、域名的统计使用每条连接的字节增量，短连接和最后一个采样周期的字节可能遗漏。累计值直接读自内核。
-- 手动策略组支持切换，自动组由内核决定。测速默认访问 `https://www.gstatic.com/generate_204`，最多同时测试 5 个节点。默认超时 5 秒，在「网络诊断」可自定义地址与 1–30 秒的超时。批量测速按筛选结果去重，支持取消。
-- 「分流规则」显示内核规则顺序和命中次数。在自有配置中，可从请求详情创建优先规则。规则保存在独立字段，先于订阅规则，订阅刷新时保留。只有规则模式使用这些规则。
-- 每次修改先独立暂存。启用时在隔离目录执行 `mihomo -t`。试用前将切换记录加密落盘，验证成功后才更新当前版本。中途退出不会提交候选。失败时仅尝试恢复上个已提交的版本，恢复后重新验证。换网、权限变化或系统代理被其他软件接手时需检查状态。既有连接可能断开。
-- 每份配置保留最近 3 个历史恢复点及 3 份待处理版本，达到上限后暂停下载。相同原文的用量和时间更新可直接保存。配置内容变化须手动选择生效时机。复制和编辑订阅都会另存为本地副本，授权不会继承。
-- 订阅默认手动更新。可选每 1、6、12、24 小时检查一次，失败后至少等待 15 分钟。只接受 HTTPS 和 8 MB 以内的 UTF-8 YAML。空响应、错误网页和不完整的配置不会替换当前版本。
-- 默认端口 7890 被占用时首次运行尝试 17890。仅监听回环地址。不开系统代理时其他应用必须自行配置代理。开启会修改当时主网络服务的 HTTP、HTTPS 和 SOCKS 项，可能触发系统授权。PAC 或自动代理发现启用时不覆盖。换网络时请先关闭再开启。
-- 每个协议独立恢复，其他客户端改走不同地址或端口的协议会跳过。异常退出时可能留下子进程或系统代理。再次打开后，若有备份提示，关闭「系统代理」即可尝试恢复。必要时请核对系统设置中的代理以及工作目录的 `proxy-backup.plist`，恢复前不要删除应用数据。
+- **Process isolation:** Only manages its own child Mihomo process; never kills or alters external Clash/Mihomo instances.
+- **Encrypted profile storage:** Raw YAML, overrides, and authorizations live in AES-GCM encrypted `library.sealed` under `~/Library/Application Support/Clashit/`, keyed in the macOS Login Keychain. Temporary runtime YAML uses `0600` permissions and is deleted after startup.
+- **Traffic history transparency:** `traffic.sqlite3` stores unencrypted hourly counters (process, policy, domain, bytes) for 30 calendar days—never full URLs, request paths, headers, or HTTP/TLS payloads. History can be cleared in one click from the Traffic page.
+- **Non-goals:** No TLS MITM decryption, no remote controller exposure (loopback-only with random secret), no auto-loading of relative external files from untrusted YAML, and no Base64 node-list conversion.
 
-## 数据与边界
+For deep architectural details, TUN XPC verification, and acceptance checklists, see [docs/Architecture.md](docs/Architecture.md) and [SECURITY.md](SECURITY.md).
 
-工作目录为 `~/Library/Application Support/Clashit/`。新库 `library.sealed` 通过 AES-GCM 加密存储原文、用户修改、授权、待处理版本、切换记录和验证证据。密钥保存在本机登录钥匙串。旧库原样保留。临时签名变化后可能需要再次允许访问钥匙串。
+## Build from Source
 
-[运行配置生成](Sources/ClashCore/RuntimePlan.swift) 统一处理客户端管理项、规则顺序和 DNS 依赖。控制接口使用独立端口和随机密钥。明文运行文件权限为 0600，就绪或失败时移除。启动时清理已知版本目录中遗留的临时运行文件。外部资源缓存、导入源文件和流量统计不属于加密配置库。内核自行下载的动态集合不随历史版本恢复。事件日志可能含地址或路径。只导入可信配置。
-
-当前没有 MITM 解密、远程控制、自动导入外部相对路径文件或 Base64 节点列表转换。
-
-## 构建与验证
-
-需要 Swift 6 工具链。首次构建由 SwiftPM 获取锁定版本的 Yams。打包脚本按 [版本锁](Resources/Mihomo.lock.json) 下载并校验当前构建架构的内核。首次打包需要联网或预先将对应的 .gz 放在 `.build/mihomo/` 或 `CLASHIT_KERNEL_CACHE` 指定的目录。直接用 SwiftPM 运行未打包的开发版本时，仍使用本机 Homebrew 或 MacPorts 路径。
+Requires **macOS 14+** and the **Swift 6** toolchain (Xcode 16+ or Command Line Tools). The first build fetches the pinned [Yams](https://github.com/jpsim/Yams) package via SwiftPM, and `Scripts/build.sh` downloads and SHA-256-verifies the locked Mihomo binary specified in [`Resources/Mihomo.lock.json`](Resources/Mihomo.lock.json) (or reuses archives placed in `.build/mihomo/` / `CLASHIT_KERNEL_CACHE`).
 
 ```sh
 swift test
@@ -97,32 +131,12 @@ Scripts/build.sh
 open dist/Clashit.app
 ```
 
-`Scripts/build.sh debug` 构建调试版。默认使用本机架构临时签名，未做 Developer ID 签名或公证。可用 CLASHIT_SIGN_IDENTITY 指定钥匙串里的签名身份，用 CLASHIT_APP 指定构建输出的 .app 路径。可以使用 Xcode 打开 Package.swift。
+- Build a debug bundle with `Scripts/build.sh debug`.
+- Override signing identity or output path via `CLASHIT_SIGN_IDENTITY` and `CLASHIT_APP`.
+- You can also open `Package.swift` directly in Xcode. See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
 
-内置的 [Mihomo](https://github.com/MetaCubeX/mihomo) 由 MetaCubeX 及贡献者开发，随包附带 [GPLv3 许可](Resources/Mihomo-LICENSE)、版本清单和来源说明。当前锁定版本的[源码包](https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.36.tar.gz)和[构建流程](https://github.com/MetaCubeX/mihomo/tree/v1.19.36/.github/workflows)与二进制对应。发布新版时同步更新这些链接并在分发处提供对应源码与构建材料。
+## Credits & License
 
-- [ClashCore](Sources/ClashCore) 包含 HTTP 控制器、子进程、回环探测、系统代理、配置库、计量与归因。使用 Swift 6 并发检查。
-- [Clashit](Sources/Clashit) 通过主线程可观察模型协调窗口与菜单栏。网络采集独立于内核运行周期。策略测试为可取消的有界任务组。
-- [核心测试](Tests/ClashCoreTests/Tests.swift) 使用临时目录、回环端口和注入的测试密钥。系统代理测试仅操作字典，不修改网络设置。默认路径找不到 Mihomo 时跳过实机集成用例。[菜单栏布局测试](Tests/ClashitTests/MenuContentTests.swift) 检查启停、加载策略组和显示错误时弹窗尺寸是否一致。
-
-### TUN 本机验收
-
-终端命令直接运行安装包内的主程序。仅查询状态可执行 `/Applications/Clashit.app/Contents/MacOS/Clashit --tun-service status`。注册和移除由设置中的按钮管理，也可显式指定 `register` 和 `unregister`。
-
-以下两项为手动网络验收，会短时间修改本机路由。使用独立临时目录和内置直连配置，验证公网接口、局域网绕过、HTTPS 返回码、停机恢复。第二项还会短暂启用系统代理，可能出现 macOS 授权提示。请在无其他 VPN、代理和重要连接的测试环境中执行，先停止正在运行的 Clashit 内核。若检测到已有代理或测试地址已走 utun，命令会提前退出。
-
-```sh
-/Applications/Clashit.app/Contents/MacOS/Clashit --tun-service verify
-/Applications/Clashit.app/Contents/MacOS/Clashit --tun-service verify-proxy
-```
-
-## 图标检查
-
-主图标由 `Scripts/Icon.swift` 绘制。菜单栏模板在 `Sources/Clashit/StatusMark.swift` 中单独绘制，画布为 18 × 18 点。构建应用后，运行以下命令检查 ICNS 资源和两种状态的 1×、2× 显示范围，并生成 `dist/Clashit-Icons.png`。预览中的菜单栏使用模拟背景。
-
-```sh
-swiftc -swift-version 6 Sources/Clashit/StatusMark.swift Scripts/IconPreview.swift -o .build/check-icons
-.build/check-icons
-```
-
-配置重构的隔离测试、限制与真机验收进度见[候选版验收记录](docs/Configuration-Acceptance.md)。
+- **Clashit** is licensed under the [GNU General Public License v3.0](LICENSE).
+- **Mihomo** (bundled core) is developed by [MetaCubeX](https://github.com/MetaCubeX/mihomo) and contributors under [GPL-3.0](Resources/Mihomo-LICENSE). The currently pinned release is `v1.19.36` ([source archive](https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.36.tar.gz) · [build workflows](https://github.com/MetaCubeX/mihomo/tree/v1.19.36/.github/workflows)).
+- **Yams** is developed by [JP Simard](https://github.com/jpsim/Yams) and contributors under the MIT License.

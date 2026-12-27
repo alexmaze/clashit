@@ -1,0 +1,88 @@
+name: Bug Report / 缺陷反馈
+description: Report a bug or unexpected behavior in Clashit / 反馈 Clashit 的故障或异常行为
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please fill in the fields below so we can reproduce and diagnose it quickly.
+        **Privacy reminder:** Never paste subscription URLs, node credentials, controller secrets, or private tokens.
+
+        感谢反馈问题！请尽量填写以下环境信息。**隐私提醒：请勿粘贴订阅链接、节点凭证、控制密钥或敏感信息。**
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: Describe the issue clearly and what you expected to happen. / 请简述遇到的问题和预期行为。
+      placeholder: When toggling TUN mode after waking from sleep...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      description: Minimal steps to trigger the issue. / 触发问题的最小步骤。
+      placeholder: |
+        1. Start Mihomo core in Rule mode
+        2. Enable System Proxy / TUN
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: clashit_version
+    attributes:
+      label: Clashit Version / Clashit 版本
+      description: Found in Settings → App Updates (e.g. 0.6.0 Build 12, arm64).
+      placeholder: "0.6.0 (Build 12) · arm64"
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS Version & Architecture / 系统版本与芯片架构
+      placeholder: "macOS 15.x · Apple Silicon (arm64)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: core_mode
+    attributes:
+      label: Mihomo Core Mode / 内核模式
+      options:
+        - Clashit Managed (bundled / updated)
+        - External Core (Homebrew / MacPorts / Custom)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: takeover_mode
+    attributes:
+      label: Takeover Mode / 接管方式
+      options:
+        - Core only (manual HTTP / SOCKS5 proxy)
+        - System Proxy
+        - TUN Smart Takeover
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted Logs or Diagnostics / 脱敏后的日志或诊断信息
+      description: Paste relevant lines from Event Logs or Network Diagnostics (redact personal URLs/IPs). / 请先脱敏个人地址或域名后再粘贴。
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy Check / 隐私核对
+      options:
+        - label: I have redacted subscription URLs, server addresses, credentials, and controller secrets. / 我已去除订阅链接、服务器地址、凭证与密钥。
+          required: true

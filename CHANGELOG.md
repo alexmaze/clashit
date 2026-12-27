@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Clashit are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.6.0] - 2026-12-28
+
+### Added
+- **English & Simplified Chinese localization (`ClashL10n`)**: Complete `en` and `zh-Hans` string and pluralization catalogs across `Clashit`, `ClashCore`, and `TunnelKit`.
+- **Live in-app language switching**: Switch between Follow System, English, and Simplified Chinese in Settings without restarting the app, synchronized with `AppleLanguages`.
+- **Localized XPC helper errors**: Structured `TunnelWireError` encoding for `ClashitTunnel` so TUN helper diagnostics localize cleanly across XPC boundaries.
+- **Localization regression tests**: Full catalog parity checks (`LocalizationTests`) and bilingual UI layout verification (`LocalizationUITests`).
+
+### Fixed
+- Fixed `lipo -verify_arch` argument ordering on macOS 15 in `Scripts/prepare-mihomo.sh` and `AppUpdater`.
+- Refined English layout spacing across the main window, sidebar, menu bar popover, and settings views.
+
+## [0.5.1] - 2026-12-27
+
+### Added
+- **Built-in App Updater**: Checks GitHub Releases automatically (every 24h) or on demand, verifies SHA-256 digests, architecture, strict code signature, and Team ID, then replaces the bundle cleanly or reveals the verified archive in Finder.
+- **macOS Lifecycle & Integration**: Launch at Login (`SMAppService.mainApp`), Auto-start on launch restoring the last takeover mode, Hide Dock icon when windows are closed, and customizable System Proxy bypass list.
+- **Sleep/Wake & Network Change Monitoring**: `LifecycleMonitor` pauses error accounting across sleep and immediately refreshes adapter and proxy status on network changes.
+- **CI & Release Workflows**: Added GitHub Actions workflows for automated testing, packaging, optional Developer ID signing/notarization, and Release publishing.
+
+### Fixed
+- Hardened Mihomo core and TUN helper lifecycle, orphaned child-process cleanup, and YAML editor ergonomics.
+- Fixed macOS 15 Swift 6 compiler compatibility and release workflow `RUNNER_TEMP` handling.
+
+## [0.5.0] - 2026-12-26
+
+### Added
+- **Native macOS 14+ Mihomo Client**: Built with Swift 6, SwiftUI, AppKit, and SystemConfiguration, managing only its own Mihomo subprocess.
+- **Alpine UI & Themes**: Six opaque sidebar themes (Alpine, Jade, Violet, Amber, Rose, Graphite), independent light/dark mode, SwiftUI-drawn regional landscapes, live traffic oscilloscope (1/5/10 min), menu bar popover, and optional live rate readout.
+- **Managed Mihomo Core**: Bundled offline-ready Mihomo (`v1.19.36`) with verified official updates, immediate or deferred activation, automatic crash rollback, and manual version fallback, alongside external core support.
+- **Privilege-Separated TUN Smart Takeover**: `ClashitTunnel` LaunchDaemon via `SMAppService` and XPC with strict code-signing checks, private/LAN/multicast exclusions, and safe system proxy restoration.
+- **Encrypted Profile Vault & Safe Review**: AES-GCM encrypted `library.sealed` (Login Keychain key), pending/active/verified revision history, isolated `mihomo -t` validation, transactional trial & rollback, and explicit consent before enabling local DNS listeners.
+- **Observability & Diagnostics**: Request Viewer with multi-filter and sanitized CSV export, hourly SQLite traffic history (`traffic.sqlite3`), proxy latency benchmarks, single-node connection/DNS verification, built-in zero-internet Loopback Self-Test, and Exit Proof checks.
