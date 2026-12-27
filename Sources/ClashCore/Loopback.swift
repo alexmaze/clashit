@@ -1,3 +1,4 @@
+import ClashL10n
 import Darwin
 import Foundation
 
@@ -53,7 +54,7 @@ public enum Loopback {
             response += try client.receive(1)
         }
         guard String(decoding: response, as: UTF8.self).hasPrefix("HTTP/1.1 200") else {
-            throw Problem("混合端口未接受 HTTP CONNECT 请求。")
+            throw Problem(L10n.t("error.loopback.connectRejected"))
         }
         let server = try listener.accept()
         let duration = start.duration(to: .now).components
@@ -65,9 +66,11 @@ public enum Loopback {
             let up = [UInt8](repeating: UInt8(truncatingIfNeeded: i), count: sequence[(i / 4) % 6])
             let down = [UInt8](repeating: 0x34, count: sequence[((i / 4) + 2) % 6])
             try client.send(up)
-            guard try server.receive(up.count) == up else { throw Problem("上行数据校验失败。") }
+            guard try server.receive(up.count) == up else { throw Problem(L10n.t("error.loopback.uploadMismatch")) }
             try server.send(down)
-            guard try client.receive(down.count) == down else { throw Problem("下行数据校验失败。") }
+            guard try client.receive(down.count) == down else {
+                throw Problem(L10n.t("error.loopback.downloadMismatch"))
+            }
             count += up.count + down.count
             if rounds > 1 { try await Task.sleep(for: .milliseconds(135)) }
         }
@@ -78,7 +81,7 @@ public enum Loopback {
     private final class Endpoint {
         let fd: Int32
         init(_ descriptor: Int32 = socket(AF_INET, SOCK_STREAM, 0)) throws {
-            guard descriptor >= 0 else { throw Problem("无法打开回环连接。") }
+            guard descriptor >= 0 else { throw Problem(L10n.t("error.loopback.socketFailed")) }
             fd = descriptor
             var timeout = timeval(tv_sec: 3, tv_usec: 0)
             var yes: Int32 = 1
@@ -89,7 +92,7 @@ public enum Loopback {
         }
         deinit { close(fd) }
         func address(_ port: Int, _ action: (UnsafePointer<sockaddr>, socklen_t) -> Int32) throws -> Int {
-            guard let p = UInt16(exactly: port) else { throw Problem("端口无效。") }
+            guard let p = UInt16(exactly: port) else { throw Problem(L10n.t("error.loopback.invalidPort")) }
             var value = sockaddr_in()
             value.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
             value.sin_family = sa_family_t(AF_INET)
@@ -101,12 +104,12 @@ public enum Loopback {
                     action($0, size) == 0 && getsockname(fd, $0, &size) == 0
                 }
             }
-            guard ok else { throw Problem("无法建立本机连接，请检查混合端口。") }
+            guard ok else { throw Problem(L10n.t("error.loopback.connectFailed")) }
             return Int(UInt16(bigEndian: value.sin_port))
         }
         func listen() throws -> Int {
             let port = try address(0) { bind(fd, $0, $1) }
-            guard Darwin.listen(fd, 1) == 0 else { throw Problem("无法监听本机临时端口。") }
+            guard Darwin.listen(fd, 1) == 0 else { throw Problem(L10n.t("error.loopback.listenFailed")) }
             return port
         }
         @discardableResult func connect(port: Int) throws -> Int {
@@ -114,7 +117,7 @@ public enum Loopback {
         }
         func accept() throws -> Endpoint {
             var pending = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            guard poll(&pending, 1, 3000) == 1 else { throw Problem("回环请求超时。") }
+            guard poll(&pending, 1, 3000) == 1 else { throw Problem(L10n.t("error.loopback.timeout")) }
             return try Endpoint(Darwin.accept(fd, nil, nil))
         }
         func send(_ bytes: [UInt8]) throws {
@@ -122,14 +125,14 @@ public enum Loopback {
                 var cursor = 0
                 while cursor < bytes.count {
                     let n = Darwin.send(fd, raw.baseAddress! + cursor, bytes.count - cursor, 0)
-                    guard n > 0 else { throw Problem("回环写入失败。") }
+                    guard n > 0 else { throw Problem(L10n.t("error.loopback.writeFailed")) }
                     cursor += n
                 }
             }
         }
         func receive(_ size: Int) throws -> [UInt8] {
             var bytes = [UInt8](repeating: 0, count: size)
-            guard recv(fd, &bytes, size, MSG_WAITALL) == size else { throw Problem("回环读取失败。") }
+            guard recv(fd, &bytes, size, MSG_WAITALL) == size else { throw Problem(L10n.t("error.loopback.readFailed")) }
             return bytes
         }
     }

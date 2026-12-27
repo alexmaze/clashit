@@ -13,7 +13,7 @@ if [[ "$identity" != "-" ]]; then
     sign_args+=(--timestamp)
 fi
 mkdir -p "$app/Contents/"{MacOS,Resources,Library/LaunchDaemons}
-Scripts/prepare-mihomo.sh "$(lipo -archs "$bin/Clashit")" "$app/Contents"
+Scripts/prepare-mihomo.sh "$(lipo "$bin/Clashit" -archs)" "$app/Contents"
 codesign "${sign_args[@]}" --identifier app.clashit.macos.mihomo "$app/Contents/MacOS/mihomo"
 cp "$bin/ClashitTunnel" "$app/Contents/MacOS/"
 cp Resources/app.clashit.macos.tunnel.plist "$app/Contents/Library/LaunchDaemons/"
@@ -34,6 +34,11 @@ if [[ -n "${CLASHIT_RELEASE_REPO:-}" ]]; then
     plutil -replace ClashitReleaseRepository -string "$CLASHIT_RELEASE_REPO" "$app/Contents/Info.plist"
 fi
 cp -f "$scratch/checkouts/Yams/LICENSE" "$app/Contents/Resources/Yams-LICENSE"
+for lproj in Sources/ClashL10n/Resources/*.lproj; do
+    name="$(basename "$lproj")"
+    rm -rf "$app/Contents/Resources/$name"
+    cp -R "$lproj" "$app/Contents/Resources/$name"
+done
 swift Scripts/Icon.swift "$scratch/Clashit.iconset"
 iconutil -c icns "$scratch/Clashit.iconset" -o "$app/Contents/Resources/Clashit.icns"
 codesign "${sign_args[@]}" "$app"

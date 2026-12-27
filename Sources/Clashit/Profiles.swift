@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import Network
 import SwiftUI
 
@@ -14,27 +15,27 @@ struct Profiles: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Label("配置库", systemImage: "lock.shield.fill").font(.title3.weight(.semibold))
+                    Label(L10n.t("profiles.libraryTitle"), systemImage: "lock.shield.fill").font(.title3.weight(.semibold))
                     Spacer()
-                    Button("导入文件", systemImage: "folder", action: client.chooseFile)
-                    Button("添加订阅", systemImage: "link") { client.showSubscription = true }.buttonStyle(
-                        .borderedProminent)
+                    Button(L10n.t("profiles.importFile"), systemImage: "folder", action: client.chooseFile)
+                    Button(L10n.t("command.addSubscription"), systemImage: "link") { client.showSubscription = true }
+                        .buttonStyle(.borderedProminent)
                     Button {
-                        client.composer = Profile(name: "新配置", yaml: Profile.example)
+                        client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
                     } label: {
                         Image(systemName: "square.and.pencil")
-                    }.help("新建 YAML 配置").accessibilityLabel("新建 YAML 配置")
+                    }.help(L10n.t("profiles.newYAMLHelp")).accessibilityLabel(L10n.t("profiles.newYAMLHelp"))
                 }.controlSize(.large).disabled(client.busy || !client.canSave)
                 PendingVersions(client: client)
                 if client.profiles.isEmpty && client.library.pending.isEmpty {
                     Panel(padding: 30) {
                         VStack(spacing: 14) {
                             Symbol("doc.badge.plus", 48)
-                            Text("拖放 YAML 文件到窗口").font(.title2.weight(.semibold))
-                            Text("也可以粘贴订阅地址，或用内置示例创建一份可编辑的配置。")
+                            Text(L10n.t("profiles.empty.title")).font(.title2.weight(.semibold))
+                            Text(L10n.t("profiles.empty.note"))
                                 .foregroundStyle(.secondary)
-                            Button("从示例新建") {
-                                client.composer = Profile(name: "新配置", yaml: Profile.example)
+                            Button(L10n.t("profiles.empty.createFromExample")) {
+                                client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
                             }.controlSize(.large)
                         }.frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
@@ -48,93 +49,108 @@ struct Profiles: View {
                                     profile.subscription == nil ? "doc.text.fill" : "link",
                                     38)
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(profile.name).font(.headline).lineLimit(1)
+                                    Text(profile.displayName).font(.headline).lineLimit(1)
                                     Text(
-                                        (profile.subscription == nil ? "本地" : "订阅") + "  ·  "
-                                            + profile.updated.formatted() + "  ·  " + bytes(profile.yaml.utf8.count)
+                                        (profile.subscription == nil
+                                            ? L10n.t("profiles.kind.local") : L10n.t("profiles.kind.subscription"))
+                                            + "  ·  " + L10n.date(profile.updated)
+                                            + "  ·  " + bytes(profile.yaml.utf8.count)
                                     )
                                     .foregroundStyle(.secondary).font(.callout)
                                 }
                                 Spacer()
                                 if active {
-                                    Label("当前", systemImage: "checkmark.circle.fill").foregroundStyle(Ink.green)
-                                    Button("审查") { client.activate(profile) }
+                                    Label(L10n.t("profiles.badge.active"), systemImage: "checkmark.circle.fill")
+                                        .foregroundStyle(Ink.green)
+                                    Button(L10n.t("profiles.action.review")) { client.activate(profile) }
                                 } else {
-                                    Button("使用") { client.activate(profile) }
+                                    Button(L10n.t("profiles.action.use")) { client.activate(profile) }
                                 }
                                 if let url = profile.subscription {
                                     Button {
                                         client.subscribe(url, replacing: profile)
                                     } label: {
                                         Image(systemName: "arrow.clockwise")
-                                    }.help("更新订阅").accessibilityLabel("更新订阅")
+                                    }.help(L10n.t("profiles.action.refreshSubscription"))
+                                        .accessibilityLabel(L10n.t("profiles.action.refreshSubscription"))
                                 }
                                 Menu {
                                     let older = client.library.history.filter { $0.id == profile.id }
                                     if !older.isEmpty {
-                                        Menu("已验证历史版本") {
+                                        Menu(L10n.t("profiles.menu.history")) {
                                             ForEach(older, id: \.revision) { item in
-                                                Button(item.updated.formatted()) { client.activate(item) }
+                                                Button(L10n.date(item.updated)) { client.activate(item) }
                                             }
                                         }
                                     }
-                                    Button("重命名…", systemImage: "character.cursor.ibeam") {
+                                    Button(L10n.t("profiles.menu.rename"), systemImage: "character.cursor.ibeam") {
                                         renameInput = profile.name
                                         toRename = profile
                                     }
                                     if let url = profile.subscription {
-                                        Button("修改订阅地址…", systemImage: "link") {
+                                        Button(L10n.t("profiles.menu.editURL"), systemImage: "link") {
                                             urlInput = url.absoluteString
                                             revealURL = false
                                             toEditURL = profile
                                         }
                                     }
-                                    Button("查看与编辑…", systemImage: "pencil") { client.composer = profile }
-                                    Button("复制为本地配置", systemImage: "doc.on.doc") {
-                                        var copy = Profile(name: profile.name + " 副本", yaml: profile.yaml)
+                                    Button(L10n.t("profiles.menu.edit"), systemImage: "pencil") {
+                                        client.composer = profile
+                                    }
+                                    Button(L10n.t("profiles.menu.duplicateLocal"), systemImage: "doc.on.doc") {
+                                        var copy = Profile(
+                                            name: L10n.t("common.copySuffix", profile.name), yaml: profile.yaml)
                                         copy.overrides = profile.overrides
                                         client.install(copy)
                                     }
                                     Divider()
-                                    Button("删除…", systemImage: "trash", role: .destructive) { toDelete = profile }
-                                        .disabled(active && client.running)
+                                    Button(L10n.t("profiles.menu.delete"), systemImage: "trash", role: .destructive) {
+                                        toDelete = profile
+                                    }
+                                    .disabled(active && client.running)
                                 } label: {
                                     Image(systemName: "ellipsis.circle")
                                 }
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                                .accessibilityLabel("更多操作")
+                                .accessibilityLabel(L10n.t("profiles.menu.more"))
                             }
                             if client.library.full(profile.id) {
-                                Text("待处理版本已满，清理后继续下载。").foregroundStyle(.orange)
+                                Text(L10n.t("profiles.pendingFullWarning")).foregroundStyle(.orange)
                             }
                             if profile.subscription != nil {
                                 if let attempted = client.library.attempts[profile.id] {
                                     let success = client.library.downloaded[profile.id] ?? profile.updated
                                     Text(
-                                        (attempted > success ? "上次下载未完成 · " : "") + "最近下载成功 " + success.formatted()
+                                        (attempted > success ? L10n.t("profiles.lastDownloadFailedPrefix") : "")
+                                            + L10n.t("profiles.lastDownloadSuccess", L10n.date(success))
                                     ).font(.callout).foregroundStyle(.secondary)
                                 }
-                                PairRow("自动更新") {
+                                PairRow(L10n.t("profiles.autoUpdate")) {
                                     Picker(
-                                        "自动更新",
+                                        L10n.t("profiles.autoUpdate"),
                                         selection: Binding(
                                             get: { profile.refreshHours ?? 0 },
                                             set: { client.schedule(profile, hours: $0) })
                                     ) {
-                                        Text("手动").tag(0)
-                                        ForEach([1, 6, 12, 24], id: \.self) { Text("每 \($0) 小时").tag($0) }
-                                    }.labelsHidden().frame(width: 125).help("原文变化将暂存，确认前不中断连接")
+                                        Text(L10n.t("common.manual")).tag(0)
+                                        ForEach([1, 6, 12, 24], id: \.self) {
+                                            Text(L10n.t("count.everyHours", $0)).tag($0)
+                                        }
+                                    }.labelsHidden().frame(width: 150).help(L10n.t("profiles.autoUpdateHelp"))
                                 }
                             }
                             if let quota = profile.quota {
                                 Divider()
                                 HStack {
                                     Text(
-                                        "已用 " + bytes(quota.used)
+                                        L10n.t("profiles.quota.used", bytes(quota.used))
                                             + (quota.total > 0 ? " / " + bytes(quota.total) : ""))
                                     Spacer()
                                     if let expiry = quota.expiry {
-                                        Text(expiry.formatted(date: .abbreviated, time: .omitted) + " 到期")
+                                        Text(
+                                            L10n.t(
+                                                "profiles.quota.expires",
+                                                L10n.date(expiry, date: .abbreviated, time: .omitted)))
                                     }
                                 }.foregroundStyle(.secondary)
                                 if quota.total > 0 {
@@ -144,28 +160,28 @@ struct Profiles: View {
                         }.disabled(client.busy)
                     }
                 }
-                Label("配置和订阅地址加密保存在本机。运行中切换配置会重启内核，现有连接将断开。", systemImage: "info.circle")
+                Label(L10n.t("profiles.footerNote"), systemImage: "info.circle")
                     .font(.callout).foregroundStyle(.secondary)
             }.padding(20)
         }
         .alert(
-            "删除「\(toDelete?.name ?? "")」？",
+            L10n.t("profiles.deleteAlert.title", toDelete?.displayName ?? ""),
             isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }), presenting: toDelete
         ) { item in
-            Button("删除", role: .destructive) { client.delete(item) }
-            Button("取消", role: .cancel) {}
+            Button(L10n.t("common.delete"), role: .destructive) { client.delete(item) }
+            Button(L10n.t("common.cancel"), role: .cancel) {}
         } message: { _ in
-            Text("将一并删除此配置的待处理版本、历史恢复点和缓存。保留导入来源。")
+            Text(L10n.t("profiles.deleteAlert.message"))
         }
         .sheet(item: $toRename) { item in
             VStack(alignment: .leading, spacing: 16) {
-                Text("重命名配置").font(.title2.bold())
-                TextField("配置名称", text: $renameInput).textFieldStyle(.roundedBorder)
-                Text("仅修改显示名称，不改变配置原文、修订历史或 DNS 授权。").font(.callout).foregroundStyle(.secondary)
+                Text(L10n.t("profiles.renameSheet.title")).font(.title2.bold())
+                TextField(L10n.t("profiles.renameSheet.field"), text: $renameInput).textFieldStyle(.roundedBorder)
+                Text(L10n.t("profiles.renameSheet.note")).font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Spacer()
-                    Button("取消") { toRename = nil }.keyboardShortcut(.cancelAction)
-                    Button("保存") {
+                    Button(L10n.t("common.cancel")) { toRename = nil }.keyboardShortcut(.cancelAction)
+                    Button(L10n.t("common.save")) {
                         client.rename(item, to: renameInput)
                         toRename = nil
                     }.keyboardShortcut(.defaultAction)
@@ -176,7 +192,7 @@ struct Profiles: View {
         .sheet(item: $toEditURL) { item in
             let parsed = URL(string: urlInput.trimmingCharacters(in: .whitespacesAndNewlines))
             VStack(alignment: .leading, spacing: 16) {
-                Text("修改订阅地址").font(.title2.bold())
+                Text(L10n.t("profiles.editURLSheet.title")).font(.title2.bold())
                 HStack(spacing: 8) {
                     if revealURL {
                         TextField("https://…", text: $urlInput).textFieldStyle(.roundedBorder)
@@ -187,13 +203,14 @@ struct Profiles: View {
                         revealURL.toggle()
                     } label: {
                         Image(systemName: revealURL ? "eye.slash" : "eye")
-                    }.buttonStyle(.borderless).help(revealURL ? "隐藏地址" : "显示地址")
+                    }.buttonStyle(.borderless)
+                        .help(revealURL ? L10n.t("profiles.editURLSheet.hideURL") : L10n.t("profiles.editURLSheet.showURL"))
                 }
-                Text("将从新 HTTPS 地址拉取原文并进入审查，不会自动中断当前连接。").font(.callout).foregroundStyle(.secondary)
+                Text(L10n.t("profiles.editURLSheet.note")).font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Spacer()
-                    Button("取消") { toEditURL = nil }.keyboardShortcut(.cancelAction)
-                    Button("更新并审查") {
+                    Button(L10n.t("common.cancel")) { toEditURL = nil }.keyboardShortcut(.cancelAction)
+                    Button(L10n.t("profiles.editURLSheet.submit")) {
                         if let parsed {
                             toEditURL = nil
                             client.updateSubscriptionURL(item, to: parsed)
@@ -217,33 +234,34 @@ struct Editor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Text("编辑配置").font(.title2.weight(.semibold))
+                Text(L10n.t("editor.title")).font(.title2.weight(.semibold))
                 Spacer()
                 Text("YAML   ·   " + bytes(draft.yaml.utf8.count)).foregroundStyle(.secondary)
             }
-            TextField("名称", text: $draft.name).textFieldStyle(.roundedBorder).controlSize(.large)
+            TextField(L10n.t("editor.nameField"), text: $draft.name).textFieldStyle(.roundedBorder).controlSize(.large)
             YAMLSource(source: $draft.yaml)
                 .autocorrectionDisabled().padding(8)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             if draft.subscription != nil {
-                Text("修改另存为本地副本。原订阅和授权保持不变，副本需独立审查。").foregroundStyle(.orange)
+                Text(L10n.t("editor.subscriptionCopyNote")).foregroundStyle(.orange)
             }
             if let message = client.message {
                 Text(message).foregroundStyle(.red).lineLimit(3)
             }
             HStack {
                 if client.busy { ProgressView().controlSize(.small) }
-                Text("先加密暂存，审查通过后再启用").foregroundStyle(.secondary)
+                Text(L10n.t("editor.stageHint")).foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") {
+                Button(L10n.t("common.cancel")) {
                     client.message = nil
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
-                Button(draft.subscription == nil ? "保存并审查" : "另存并审查") {
+                Button(draft.subscription == nil ? L10n.t("editor.saveAndReview") : L10n.t("editor.saveCopyAndReview"))
+                {
                     client.message = nil
                     draft.updated = Date()
                     if draft.subscription != nil {
-                        var local = Profile(name: draft.name + " 副本", yaml: draft.yaml)
+                        var local = Profile(name: L10n.t("common.copySuffix", draft.name), yaml: draft.yaml)
                         local.overrides = draft.overrides
                         client.install(local)
                     } else {
@@ -299,8 +317,8 @@ struct RuleEditor: View {
         let parts = [type, payload, policy] + (isCIDR && noResolve ? ["no-resolve"] : [])
         let rule = parts.joined(separator: ",")
         VStack(alignment: .leading, spacing: 17) {
-            Text("新建优先规则").font(.title2.bold())
-            Picker("类型", selection: $type) {
+            Text(L10n.t("ruleEditor.title")).font(.title2.bold())
+            Picker(L10n.t("ruleEditor.type"), selection: $type) {
                 ForEach(
                     [
                         "DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "PROCESS-NAME",
@@ -308,12 +326,12 @@ struct RuleEditor: View {
                     ], id: \.self
                 ) { Text($0).tag($0) }
             }
-            TextField("匹配内容", text: $input).textFieldStyle(.roundedBorder)
+            TextField(L10n.t("ruleEditor.payload"), text: $input).textFieldStyle(.roundedBorder)
             if isCIDR {
-                Toggle("不解析域名（no-resolve）", isOn: $noResolve)
-                    .help("避免对域名连接额外触发本机 DNS 解析来匹配 IP 规则")
+                Toggle(L10n.t("ruleEditor.noResolve"), isOn: $noResolve)
+                    .help(L10n.t("ruleEditor.noResolveHelp"))
             }
-            Picker("策略", selection: $policy) {
+            Picker(L10n.t("ruleEditor.policy"), selection: $policy) {
                 ForEach(
                     ["DIRECT", "REJECT"] + client.groups.map(\.name).filter { $0 != "GLOBAL" && !$0.contains(",") },
                     id: \.self
@@ -322,16 +340,16 @@ struct RuleEditor: View {
                 }
             }
             Text(rule).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-            Text("规则置于当前配置最前，订阅更新后仍会保留。仅在规则模式下匹配。").foregroundStyle(.secondary).fixedSize(
+            Text(L10n.t("ruleEditor.note")).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true)
             if let message = client.message { Text(message).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("取消") {
+                Button(L10n.t("common.cancel")) {
                     client.message = nil
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
-                Button("保存并审查") {
+                Button(L10n.t("editor.saveAndReview")) {
                     client.message = nil
                     client.editRules([rule] + (client.active.overrides ?? []).filter { $0 != rule })
                 }.keyboardShortcut(.defaultAction)

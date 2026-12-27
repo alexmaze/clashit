@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Foundation
 import SwiftUI
@@ -36,9 +37,9 @@ import Testing
     for source in [KernelState.Source.managed, .external] {
         try kernel.select(source, externalPath: "/tmp/missing-kernel")
         let view = NSHostingView(rootView: Preferences(client: client))
-        view.frame = NSRect(x: 0, y: 0, width: 520, height: 640)
+        view.frame = NSRect(x: 0, y: 0, width: 560, height: 640)
         view.layoutSubtreeIfNeeded()
-        #expect(view.fittingSize.width == 520)
+        #expect(view.fittingSize.width == 560)
         #expect(client.kernelTask == nil)
     }
     #expect(client.path == "/tmp/missing-kernel")
@@ -200,6 +201,6 @@ private let packagedApp = ProcessInfo.processInfo.environment["CLASHIT_TEST_APP"
     for _ in 0..<80 where client.kernel.notice == nil {
         try await Task.sleep(for: .milliseconds(50))
     }
-    #expect(client.kernel.notice?.contains("外网连接未确认") == true)
+    #expect(client.kernel.notice == L10n.t("kernel.notice.exitUnconfirmed"))
     #expect(client.launch?.process === original.process && original.process.isRunning)
 }

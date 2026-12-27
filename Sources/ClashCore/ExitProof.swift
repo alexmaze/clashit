@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 import ProcessSupport
 
@@ -5,7 +6,15 @@ import ProcessSupport
 /// port. Another app's request to the same host is not evidence.
 public enum ExitProof {
     public enum Path: String, Sendable {
-        case http = "HTTP", socks = "SOCKS5", system = "系统代理", tun = "TUN"
+        case http = "HTTP", socks = "SOCKS5", system = "system", tun = "TUN"
+        public var title: String {
+            switch self {
+            case .http: "HTTP"
+            case .socks: "SOCKS5"
+            case .system: L10n.t("exitPath.system")
+            case .tun: "TUN"
+            }
+        }
     }
     public struct Sample: Sendable {
         public let node: String
@@ -35,7 +44,7 @@ public enum ExitProof {
     }
 
     private static func request(_ path: Path, port: Int, target: ProbeTarget) async throws -> Int {
-        guard target.url.scheme?.lowercased() == "https" else { throw Problem("请先设置 HTTPS 测速地址。") }
+        guard target.url.scheme?.lowercased() == "https" else { throw Problem(L10n.t("error.exit.httpsRequired")) }
         let timeout = Double(target.milliseconds) / 1000
         if path == .system {
             let metrics = Metrics()
@@ -47,7 +56,7 @@ public enum ExitProof {
             let (_, response) = try await session.data(from: target.url)
             guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<400).contains(status),
                 let (local, remote) = metrics.result, remote == port
-            else { throw Problem("系统请求未确认经过指定代理端口。") }
+            else { throw Problem(L10n.t("error.exit.systemProxyUnconfirmed")) }
             return local
         }
         let task = Process()
@@ -66,12 +75,12 @@ public enum ExitProof {
         task.standardOutput = output
         task.standardError = FileHandle.nullDevice
         guard try await ChildProcess(task).run(timeout: timeout + 2) else {
-            throw Problem("\(path.rawValue) · HTTPS 连接未完成。")
+            throw Problem(L10n.t("error.exit.connectionIncomplete", path.title))
         }
         let parts = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .split(separator: " ").compactMap { Int($0) }
         guard parts.count == 2, (200..<400).contains(parts[0]), parts[1] > 0 else {
-            throw Problem("\(path.rawValue) · HTTPS 响应异常。")
+            throw Problem(L10n.t("error.exit.badResponse", path.title))
         }
         return parts[1]
     }
@@ -158,27 +167,27 @@ public enum ExitProof {
             }
         }
         guard let c = matches[local], let node = c.chains?.first else {
-            throw Problem("\(path.rawValue) · 未捕获本次 HTTPS 的实际出口。")
+            throw Problem(L10n.t("error.exit.notCaptured", path.title))
         }
         let kind = proxies[node]?.type.lowercased() ?? ""
         if requireProxy {
             guard !kind.isEmpty, proxies[node]?.all == nil,
                 !["direct", "reject", "rejectdrop", "pass", "compatible"].contains(kind)
             else {
-                throw Problem("\(path.rawValue) · 未经过代理节点，未登记为可用。")
+                throw Problem(L10n.t("error.exit.notViaProxy", path.title))
             }
         }
         if mode == .global {
             guard let selected = proxies["GLOBAL"]?.now, c.chains?.contains(selected) == true else {
-                throw Problem("全局策略与实际连接不一致。")
+                throw Problem(L10n.t("error.exit.globalMismatch"))
             }
         } else if mode == .rule && c.rule?.isEmpty != false {
-            throw Problem("无法确认命中的规则。")
+            throw Problem(L10n.t("error.exit.ruleUnconfirmed"))
         }
         let destinations = await observations[local]?.value ?? []
         if let peer = item.audit.serverPeers[node], destinations.isEmpty {
             let transport = peer.udp ? "UDP" : "TCP"
-            throw Problem("Fake-IP · 未捕获所选节点的实际 \(transport) 拨号，无法验证解析路径。")
+            throw Problem(L10n.t("error.exit.fakeIPNoDial", transport))
         }
         return Sample(node: node, rule: c.rule, destinations: destinations)
     }

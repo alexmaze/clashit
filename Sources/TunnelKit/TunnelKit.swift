@@ -1,3 +1,4 @@
+import ClashL10n
 import Darwin
 import Foundation
 import Security
@@ -17,7 +18,7 @@ public enum TunnelService {
         var bytes = [CChar](repeating: 0, count: 4096)
         let capacity = UInt32(bytes.count)
         guard proc_pidpath(getpid(), &bytes, capacity) > 0, bytes.first == 47 else {
-            throw TunnelError("无法定位 Clashit 的运行目录。")
+            throw TunnelError(L10n.t("error.tunnel.noExecutableDir"))
         }
         return URL(fileURLWithFileSystemRepresentation: bytes, isDirectory: false, relativeTo: nil)
             .resolvingSymlinksInPath()
@@ -41,7 +42,7 @@ public enum TunnelService {
         guard FileManager.default.isExecutableFile(atPath: url.path),
             url.resolvingSymlinksInPath() == url
         else {
-            throw TunnelError("应用内缺少可验证的组件 \(peer)。请检查安装位置。")
+            throw TunnelError(L10n.t("error.tunnel.missingPeer", peer))
         }
         let teamID = configuredTeamID(relativeTo: executable)
         let bundleIdentifier = peer == "ClashitTunnel" ? name : "app.clashit.macos"
@@ -50,7 +51,7 @@ public enum TunnelService {
             let anchorText =
                 "identifier \"\(bundleIdentifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
             guard SecRequirementCreateWithString(anchorText as CFString, [], &anchorReq) == errSecSuccess else {
-                throw TunnelError("无法构造组件签名校验要求。")
+                throw TunnelError(L10n.t("error.tunnel.requirementFailed"))
             }
         }
         var code: SecStaticCode?
@@ -61,7 +62,7 @@ public enum TunnelService {
                 == errSecSuccess,
             let details = info as? [String: Any], let hash = details[kSecCodeInfoUnique as String] as? Data,
             !hash.isEmpty
-        else { throw TunnelError("无法验证随应用提供的组件签名，请使用完整的 Clashit.app。") }
+        else { throw TunnelError(L10n.t("error.tunnel.invalidSignature")) }
         let cdhash = "cdhash H\"" + hash.map { String(format: "%02x", $0) }.joined() + "\""
         if let teamID {
             return
@@ -71,10 +72,94 @@ public enum TunnelService {
     }
 }
 
+/// Structured wire error returned across XPC by the root ClashitTunnel daemon so the
+/// user-session app can render errors in the user's active in-app language.
+public enum TunnelWireError: Sendable, Equatable {
+    case stateChanged
+    case utunDenied
+    case invalidInterface
+    case configureFailed(interface: String, detail: String?)
+    case notReady
+    case invalidCIDR
+    case allInternetExcluded
+    case tooManyExclusions
+    case fragmentedExclusions
+
+    private static let prefix = "clashit.tunnel.err:"
+
+    public var encoded: String {
+        switch self {
+        case .stateChanged: Self.prefix + "stateChanged"
+        case .utunDenied: Self.prefix + "utunDenied"
+        case .invalidInterface: Self.prefix + "invalidInterface"
+        case .configureFailed(let iface, let detail):
+            if let detail, !detail.isEmpty {
+                Self.prefix + "configureFailed|\(iface)|\(detail)"
+            } else {
+                Self.prefix + "configureFailed|\(iface)"
+            }
+        case .notReady: Self.prefix + "notReady"
+        case .invalidCIDR: Self.prefix + "invalidCIDR"
+        case .allInternetExcluded: Self.prefix + "allInternetExcluded"
+        case .tooManyExclusions: Self.prefix + "tooManyExclusions"
+        case .fragmentedExclusions: Self.prefix + "fragmentedExclusions"
+        }
+    }
+
+    public var localizedMessage: String {
+        switch self {
+        case .stateChanged: L10n.t("error.tunnel.stateChanged")
+        case .utunDenied: L10n.t("error.tunnel.utunDenied")
+        case .invalidInterface: L10n.t("error.tunnel.invalidInterface")
+        case .configureFailed(let iface, let detail):
+            if let detail, !detail.isEmpty {
+                L10n.t("error.tunnel.configureFailedDetail", iface, detail)
+            } else {
+                L10n.t("error.tunnel.configureFailed", iface)
+            }
+        case .notReady: L10n.t("error.tunnel.notReady")
+        case .invalidCIDR: L10n.t("error.tunnel.invalidCIDR")
+        case .allInternetExcluded: L10n.t("error.tunnel.allInternetExcluded")
+        case .tooManyExclusions: L10n.t("error.tunnel.tooManyExclusions")
+        case .fragmentedExclusions: L10n.t("error.tunnel.fragmentedExclusions")
+        }
+    }
+
+    public static func localize(_ wire: String) -> String {
+        guard wire.hasPrefix(prefix) else { return wire }
+        let payload = String(wire.dropFirst(prefix.count))
+        let parts = payload.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        guard let code = parts.first else { return wire }
+        switch code {
+        case "stateChanged": return Self.stateChanged.localizedMessage
+        case "utunDenied": return Self.utunDenied.localizedMessage
+        case "invalidInterface": return Self.invalidInterface.localizedMessage
+        case "configureFailed":
+            let iface = parts.count > 1 ? parts[1] : "utun"
+            let detail = parts.count > 2 && !parts[2].isEmpty ? parts[2] : nil
+            return Self.configureFailed(interface: iface, detail: detail).localizedMessage
+        case "notReady": return Self.notReady.localizedMessage
+        case "invalidCIDR": return Self.invalidCIDR.localizedMessage
+        case "allInternetExcluded": return Self.allInternetExcluded.localizedMessage
+        case "tooManyExclusions": return Self.tooManyExclusions.localizedMessage
+        case "fragmentedExclusions": return Self.fragmentedExclusions.localizedMessage
+        default: return wire
+        }
+    }
+}
+
 public struct TunnelError: LocalizedError {
     let text: String
-    public init(_ message: String) { text = message }
-    public var errorDescription: String? { text }
+    public let wire: TunnelWireError?
+    public init(_ message: String) {
+        text = message
+        wire = nil
+    }
+    public init(_ wire: TunnelWireError) {
+        self.wire = wire
+        text = wire.localizedMessage
+    }
+    public var errorDescription: String? { wire?.localizedMessage ?? text }
 }
 
 public struct NetworkPrefix: Sendable, Hashable {
@@ -96,7 +181,7 @@ public struct NetworkPrefix: Sendable, Hashable {
         guard parts.count == 2, raw.utf8.count < 64, !raw.utf8.contains(0), let size = Int(parts[1]),
             (0...address.count * 8).contains(size),
             inet_pton(family, String(parts[0]), &address) == 1
-        else { throw TunnelError("请使用 CIDR 网段，如 203.0.113.0/24。") }
+        else { throw TunnelError(.invalidCIDR) }
         for bit in size..<(address.count * 8) { address[bit / 8] &= ~(128 >> (bit % 8)) }
         bytes = address
         length = size
@@ -139,12 +224,12 @@ public struct NetworkPrefix: Sendable, Hashable {
         if let v6 = routes.first(where: { $0.ipv6 }) {
             return (v6.sampleHost, true)
         }
-        throw TunnelError("排除项覆盖了所有互联网地址。")
+        throw TunnelError(.allInternetExcluded)
     }
 
     // Never replace the default route. Only install more specific public prefixes.
     public static func routes(excluding custom: [String]) throws -> [NetworkPrefix] {
-        guard custom.count <= 32 else { throw TunnelError("最多设置 32 个排除网段。") }
+        guard custom.count <= 32 else { throw TunnelError(.tooManyExclusions) }
         let reserved = [
             "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
             "192.168.0.0/16", "224.0.0.0/3",
@@ -153,9 +238,9 @@ public struct NetworkPrefix: Sendable, Hashable {
         for text in reserved + custom {
             let hole = try Self(text)
             routes = routes.flatMap { $0.subtract(hole) }
-            guard routes.count <= 512 else { throw TunnelError("排除网段过于分散，请减少网段数。") }
+            guard routes.count <= 512 else { throw TunnelError(.fragmentedExclusions) }
         }
-        guard !routes.isEmpty else { throw TunnelError("排除项覆盖了所有互联网地址。") }
+        guard !routes.isEmpty else { throw TunnelError(.allInternetExcluded) }
         return routes
     }
 }

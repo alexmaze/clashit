@@ -1,5 +1,6 @@
 import AppKit
 import ClashCore
+import ClashL10n
 import UniformTypeIdentifiers
 
 extension Client {
@@ -28,7 +29,7 @@ extension Client {
     }
 
     func persist(_ next: ProfileLibrary) throws {
-        guard canSave else { throw Problem("配置库不可读，已阻止覆盖。请检查钥匙串。") }
+        guard canSave else { throw Problem(L10n.t("error.profile.libraryUnreadable")) }
         let stale = library.revisions.subtracting(next.revisions)
         try store.saveLibrary(next)
         library = next
@@ -39,14 +40,14 @@ extension Client {
                     directory.resolvingSymlinksInPath().path + "/revisions/")
             {
                 do { try FileManager.default.removeItem(at: cache) } catch {
-                    recoveryProblem = "旧版本缓存未能清理，请检查配置库目录权限。"
+                    recoveryProblem = L10n.t("error.profile.staleCacheCleanup")
                 }
             }
         }
     }
 
     func subscribe(_ url: URL, replacing old: Profile? = nil) {
-        job("正在同步订阅") { try await self.download(url, replacing: old, manual: true) }
+        job(L10n.t("providers.job.update")) { try await self.download(url, replacing: old, manual: true) }
     }
 
     func download(_ url: URL, replacing old: Profile?, manual: Bool) async throws {
@@ -55,7 +56,7 @@ extension Client {
             ?? library.pending.first { $0.profile.subscription == url }?.profile
         var next = library
         if let prior {
-            guard !next.full(prior.id) else { throw Problem("已有 3 份待处理版本，清理后可继续下载。") }
+            guard !next.full(prior.id) else { throw Problem(L10n.t("error.profile.pendingFull")) }
             next.attempts[prior.id] = Date()
             try persist(next)
         }
@@ -63,20 +64,20 @@ extension Client {
         do { fresh = try await SubscriptionLoader.fetch(url, replacing: prior) } catch let problem as Problem {
             throw problem
         } catch {
-            throw Problem("未收到可用的订阅原文，当前版本未变。请稍后重试。")
+            throw Problem(L10n.t("error.profile.downloadUnavailable"))
         }
-        guard library == next else { throw Problem("下载期间配置已变，结果未采用。") }
+        guard library == next else { throw Problem(L10n.t("error.profile.changedDuringDownload")) }
         try await stage(fresh, downloaded: true, manual: manual)
     }
 
     func install(_ profile: Profile) {
-        job("正在检查原文") { try await self.stage(profile, downloaded: false, manual: true) }
+        job(L10n.t("activation.job.checking")) { try await self.stage(profile, downloaded: false, manual: true) }
     }
 
     func stage(_ profile: Profile, downloaded: Bool, manual: Bool) async throws {
         let snapshot = library
         try await Task.detached { try Configuration.checkSource(profile.yaml) }.value
-        guard snapshot == library else { throw Problem("配置已变化，请重试。") }
+        guard snapshot == library else { throw Problem(L10n.t("error.profile.changedRetry")) }
         var next = library
         let id = try next.stage(profile, downloadedAt: downloaded ? Date() : nil)
         try persist(next)
@@ -88,7 +89,7 @@ extension Client {
         if let id {
             review = try library.proposed(id)
         } else {
-            toast("配置内容未变化，当前连接保持不变")
+            toast(L10n.t("error.profile.noChangesToast"))
         }
     }
 
@@ -114,7 +115,7 @@ extension Client {
         do {
             try persist(next)
             review = nil
-            toast("已撤销该配置的监听授权")
+            toast(L10n.t("error.profile.revokedToast"))
         } catch { report(error) }
     }
 
@@ -124,7 +125,7 @@ extension Client {
         next.remove(profile.id)
         do {
             try persist(next)
-            toast("已移除配置")
+            toast(L10n.t("error.profile.deletedToast"))
         } catch { report(error) }
     }
 
@@ -147,7 +148,7 @@ extension Client {
         do {
             try next.rename(profile.id, to: name)
             try persist(next)
-            toast("已重命名为「\(name.trimmingCharacters(in: .whitespacesAndNewlines))」")
+            toast(L10n.t("error.profile.renamedToast", name.trimmingCharacters(in: .whitespacesAndNewlines)))
         } catch { report(error) }
     }
 
@@ -167,9 +168,9 @@ extension Client {
                 return copy.dueForRefresh(at: now, lastAttempt: library.attempts[p.id])
             }), let url = item.subscription
         else { return }
-        job("同步订阅") {
+        job(L10n.t("providers.job.update")) {
             do { try await self.download(url, replacing: item, manual: false) } catch {
-                self.append("level=warning msg=\"订阅同步未完成，原有版本已保留。\"")
+                self.append("level=warning msg=\"\(L10n.t("error.profile.syncFailedLog"))\"")
             }
         }
     }

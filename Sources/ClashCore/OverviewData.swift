@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 
 /// The scene is inferred locally from a policy name. No IP lookup is performed.
@@ -32,7 +33,13 @@ public enum Landscape: String, CaseIterable, Sendable {
 
 /// In rule mode, present the actual fallback path. Individual requests may use other policies.
 public struct Outlet: Sendable {
-    public let name: String
+    public var name: String {
+        switch destination {
+        case "DIRECT": L10n.t("outlet.direct")
+        case "REJECT", "REJECT-DROP": L10n.t("outlet.reject")
+        default: destination
+        }
+    }
     public let group: String?
     public let destination: String
     public let route: [String]
@@ -61,11 +68,6 @@ public struct Outlet: Sendable {
         route = path
         destination = path.last ?? root
         group = selector
-        switch destination {
-        case "DIRECT": name = "本地直连"
-        case "REJECT", "REJECT-DROP": name = "拒绝连接"
-        default: name = destination
-        }
     }
 }
 

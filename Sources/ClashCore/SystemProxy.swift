@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 import Security
 import SystemConfiguration
@@ -28,7 +29,7 @@ enum ProxySettings {
             "HTTPEnable", "HTTPSEnable", "SOCKSEnable", "ProxyAutoConfigEnable", "ProxyAutoDiscoveryEnable",
         ]
         guard !keys.contains(where: { settings[$0] as? Int == 1 }) else {
-            throw Problem("检测到其他代理或自动配置，已保留原设置。请先停用后再开启 TUN。")
+            throw Problem(L10n.t("error.proxy.otherActive"))
         }
     }
 
@@ -36,7 +37,7 @@ enum ProxySettings {
         guard current["ProxyAutoConfigEnable"] as? Int != 1,
             current["ProxyAutoDiscoveryEnable"] as? Int != 1
         else {
-            throw Problem("当前网络使用自动代理。请先在系统设置中关闭自动代理配置和自动发现。")
+            throw Problem(L10n.t("error.proxy.autoProxyActive"))
         }
         var next = current
         for service in services {
@@ -82,7 +83,7 @@ public final class SystemProxy {
         init() throws {
             var reference: AuthorizationRef?
             guard AuthorizationCreate(nil, nil, [], &reference) == errAuthorizationSuccess, let reference else {
-                throw Problem("无法请求修改网络设置的权限。")
+                throw Problem(L10n.t("error.proxy.authFailed"))
             }
             value = reference
         }
@@ -107,7 +108,7 @@ public final class SystemProxy {
                 }
             }
         }
-        throw Problem("找不到当前网络服务，请检查网络连接。")
+        throw Problem(L10n.t("error.proxy.noPrimaryService"))
     }
 
     public struct ResumeToken {
@@ -120,7 +121,7 @@ public final class SystemProxy {
         // No write lock or administrator prompt is needed just to observe an idle proxy.
         guard hasBackup else {
             guard let active = SCDynamicStoreCopyProxies(nil) as? [String: Any] else {
-                throw Problem("无法确认当前系统代理状态。")
+                throw Problem(L10n.t("error.proxy.stateUnreadable"))
             }
             try ProxySettings.requireInactive(active)
             return nil
@@ -131,7 +132,7 @@ public final class SystemProxy {
             as? [String: Any]
         guard saved?["service"] as? String == service, saved?["port"] as? Int == port,
             let prior = saved?["previous"] as? [String: Any]
-        else { throw Problem("网络服务已变化，请先恢复系统代理。") }
+        else { throw Problem(L10n.t("error.proxy.serviceChanged")) }
         var token: ResumeToken?
         try update(service: service) { current in
             guard
@@ -139,7 +140,7 @@ public final class SystemProxy {
                     current[key + "Enable"] as? Int == 1 && current[key + "Proxy"] as? String == "127.0.0.1"
                         && current[key + "Port"] as? Int == port
                 })
-            else { throw Problem("系统代理已被其他程序修改，已取消切换。") }
+            else { throw Problem(L10n.t("error.proxy.modifiedByOther")) }
             let released = ProxySettings.restore(current, previous: prior, port: port)
             try ProxySettings.requireInactive(released)
             token = ResumeToken(service: service, settings: released as NSDictionary, authorization: authorization)
@@ -158,14 +159,14 @@ public final class SystemProxy {
         defer { try? fm.removeItem(at: temp) }
         guard fm.createFile(atPath: temp.path, contents: data, attributes: [.posixPermissions: 0o600]),
             rename(temp.path, backup.path) == 0
-        else { throw Problem("无法保存系统代理备份。") }
+        else { throw Problem(L10n.t("error.proxy.backupWriteFailed")) }
     }
 
     public static var defaultBypassList: [String] { ProxySettings.defaultBypass }
     public static func parseBypassList(_ raw: String) -> [String] { ProxySettings.parseBypass(raw) }
 
     public func enable(port: Int, bypass: [String]? = nil, resuming token: ResumeToken? = nil) throws {
-        guard !hasBackup else { throw Problem("请先恢复上次的代理设置。") }
+        guard !hasBackup else { throw Problem(L10n.t("error.proxy.restoreFirst")) }
         let service = try primaryService()
         authorization = token?.authorization
         defer { if !hasBackup { authorization = nil } }
@@ -173,7 +174,7 @@ public final class SystemProxy {
         var alreadyConfigured = false
         try update(service: service) { current in
             if let token, token.service != service || !token.settings.isEqual(to: current) {
-                throw Problem("网络或代理设置已经变化，已保留新设置。")
+                throw Problem(L10n.t("error.proxy.networkChangedKept"))
             }
             let next = try ProxySettings.enabled(current, port: port, bypass: bypass)
             if (current as NSDictionary).isEqual(to: next) {
@@ -188,7 +189,7 @@ public final class SystemProxy {
             return next
         }
         guard !alreadyConfigured else {
-            throw Problem("当前网络代理已经指向 127.0.0.1:\(port)，请检查是否由其他程序设置。")
+            throw Problem(L10n.t("error.proxy.alreadyPointing", port))
         }
         if let backupData {
             try writeBackup(backupData)
@@ -202,7 +203,7 @@ public final class SystemProxy {
             let id = saved["service"] as? String, let port = saved["port"] as? Int,
             let previous = saved["previous"] as? [String: Any]
         else {
-            throw Problem("代理备份损坏，请检查系统网络设置。")
+            throw Problem(L10n.t("error.proxy.backupCorrupt"))
         }
         let found = try update(service: id, allowMissingService: true) {
             ProxySettings.restore($0, previous: previous, port: port)
@@ -220,13 +221,13 @@ public final class SystemProxy {
         authorization = auth
         guard let prefs = SCPreferencesCreateWithAuthorization(nil, "Clashit" as CFString, nil, auth.value),
             SCPreferencesLock(prefs, false)
-        else { throw Problem("无法锁定网络设置，请确认授权后重试。") }
+        else { throw Problem(L10n.t("error.proxy.lockFailed")) }
         defer { SCPreferencesUnlock(prefs) }
         guard let network = SCNetworkServiceCopy(prefs, service as CFString),
             let proxies = SCNetworkServiceCopyProtocol(network, kSCNetworkProtocolTypeProxies)
         else {
             if allowMissingService { return false }
-            throw Problem("找不到对应网络服务的代理设置。")
+            throw Problem(L10n.t("error.proxy.serviceProxyMissing"))
         }
         let current = SCNetworkProtocolGetConfiguration(proxies) as? [String: Any] ?? [:]
         let next = try transform(current)
@@ -234,9 +235,9 @@ public final class SystemProxy {
         do {
             guard SCNetworkProtocolSetConfiguration(proxies, next as CFDictionary),
                 SCPreferencesCommitChanges(prefs)
-            else { throw Problem("未能写入系统代理设置，请检查授权。") }
+            else { throw Problem(L10n.t("error.proxy.commitFailed")) }
         }
-        guard SCPreferencesApplyChanges(prefs) else { throw Problem("未能应用代理设置，请尝试恢复。") }
+        guard SCPreferencesApplyChanges(prefs) else { throw Problem(L10n.t("error.proxy.applyFailed")) }
         return true
     }
 }

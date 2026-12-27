@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Foundation
 import Network
@@ -15,33 +16,33 @@ extension Configuration {
         root: Node, profile: Profile, dns: Node, port: Int, controller: Int?,
         audit: inout ConfigurationAudit
     ) throws -> Node {
-        guard let map = dns.mapping else { throw Problem("DNS 设置格式错误。") }
+        guard let map = dns.mapping else { throw Problem(L10n.t("dns.error.invalidFormat")) }
         var pairs = [(Node, Node)]()
         for (key, value) in map {
             guard let name = key.string, dnsKeys.contains(name) else {
-                audit.note("dns", .conflict, "包含无法识别的解析设置，已暂停应用。")
+                audit.note("dns", .conflict, L10n.t("dns.conflict.unknownOption"))
                 continue
             }
             audit.sourceRows.append(.init(key: "dns." + name, kind: .original, detail: sourceSummary(name, value)))
             if name != "listen" {
                 pairs.append((key, value))
-                audit.note("dns." + name, .original, "保留原有解析设置")
+                audit.note("dns." + name, .original, L10n.t("dns.original.preserved"))
             }
         }
         for key in ["enable", "respect-rules", "use-hosts", "use-system-hosts"] {
             if let value = dns[Node(key)], value.tag != Tag(.bool) || value.bool == nil {
-                audit.note("dns." + key, .conflict, "必须明确填写布尔值，不能自动转换字符串。")
+                audit.note("dns." + key, .conflict, L10n.t("dns.conflict.boolRequired"))
             }
         }
         let enabled = dns["enable"]?.bool == true
         let raw = dns["listen"]?.string ?? ""
         if dns["listen"] != nil && dns["listen"]?.string == nil {
-            audit.note("dns.listen", .conflict, "地址格式不正确。")
+            audit.note("dns.listen", .conflict, L10n.t("dns.conflict.invalidListen"))
         }
         guard enabled else {
-            if !raw.isEmpty { audit.note("dns.listen", .original, "内置 DNS 未启用。") }
+            if !raw.isEmpty { audit.note("dns.listen", .original, L10n.t("dns.original.notEnabled")) }
             if dns["proxy-server-nameserver"] != nil || dns["proxy-server-nameserver-policy"] != nil {
-                audit.note("dns.enable", .conflict, "节点解析策略依赖未启用的内置 DNS，请核对原文。")
+                audit.note("dns.enable", .conflict, L10n.t("dns.conflict.nodePolicyNeedsDNS"))
             }
             return dns
         }
@@ -54,7 +55,7 @@ extension Configuration {
             guard let split = raw.lastIndex(of: ":"), let number = Int(raw[raw.index(after: split)...]),
                 (1024...65535).contains(number)
             else {
-                audit.note("dns.listen", .conflict, "请指定 1024–65535 范围内的本机端口。")
+                audit.note("dns.listen", .conflict, L10n.t("dns.conflict.portRange"))
                 return dns
             }
             let bind = String(raw[..<split])
@@ -63,11 +64,11 @@ extension Configuration {
             case "127.0.0.1", "0.0.0.0", "", "*": local = "127.0.0.1"
             case "[::1]", "[::]": local = "::1"
             default:
-                audit.note("dns.listen", .conflict, "仅允许明确的 IPv4 或 IPv6 回环地址，不能自动开放其他接口。")
+                audit.note("dns.listen", .conflict, L10n.t("dns.conflict.loopbackOnly"))
                 return dns
             }
             if listenPort == port || listenPort == controller {
-                audit.note("dns.listen", .conflict, "端口 \(listenPort) 与代理或控制入口冲突。")
+                audit.note("dns.listen", .conflict, L10n.t("dns.conflict.portCollision", listenPort))
             }
         }
         // Do not infer ownership from a port number. A separate local resolver stays external.
@@ -93,32 +94,32 @@ extension Configuration {
                         guard ["tcp", "udp"].contains(proto), name == "127.0.0.1" || name == "::1",
                             (1...65535).contains(p), p != controller, p != port
                         else {
-                            audit.note(field, .conflict, "本机 DNS 的传输协议、地址或端口归属无法确认。")
+                            audit.note(field, .conflict, L10n.t("dns.conflict.localOwnership"))
                             continue
                         }
                         let endpoint = ResolverEndpoint(host: name, port: p, tcp: proto == "tcp")
                         if !audit.resolvers.contains(endpoint) { audit.resolvers.append(endpoint) }
-                        audit.note(field, .original, "依赖独立的本机 DNS 服务，端口 \(p)。不会接管该服务。")
+                        audit.note(field, .original, L10n.t("dns.original.externalLocalDNS", p))
                         continue
                     }
                     guard name == local, ["udp", "tcp"].contains(proto), url.fragment == nil, url.query == nil
                     else {
-                        audit.note(field, .conflict, "与监听端口 \(p) 相同，但地址族、协议或查询出口不明确。")
+                        audit.note(field, .conflict, L10n.t("dns.conflict.selfPortAmbiguous", p))
                         continue
                     }
                     guard key.hasPrefix("proxy-server-") else {
-                        audit.note(field, .conflict, "上游指向自身监听端口 \(p)，存在循环解析。")
+                        audit.note(field, .conflict, L10n.t("dns.conflict.selfLoop", p))
                         continue
                     }
                     selfReferences += 1
-                    audit.note(field, .original, "依赖 dns.listen 的本机端口 \(p)，启用后须验证节点实际出口。")
+                    audit.note(field, .original, L10n.t("dns.original.nodeUsesListener", p))
                 }
             }
         }
         guard listenPort != 0 else { return dns }
         audit.nodeUsesListener = selfReferences > 0
         if selfReferences > 0 && dns["respect-rules"]?.bool == true {
-            audit.note("dns.respect-rules", .conflict, "节点解析依赖本机监听且上游查询参与分流，无法排除循环。")
+            audit.note("dns.respect-rules", .conflict, L10n.t("dns.conflict.respectRulesLoop"))
         }
         if selfReferences > 0 && dns["enhanced-mode"]?.string == "fake-ip" {
             audit.fakeRange = dns["fake-ip-range"]?.string ?? "198.18.0.1/16"
@@ -132,7 +133,7 @@ extension Configuration {
                 let kind = node["type"]?.string?.lowercased() ?? ""
                 audit.serverPeers[name] = PeerExpectation(port: port, udp: udpProtocols.contains(kind))
             }
-            audit.note("dns.fake-ip-filter", .original, "使用 Fake-IP。需验证节点域名能实际拨号，不会自动改写过滤规则。")
+            audit.note("dns.fake-ip-filter", .original, L10n.t("dns.original.fakeIP"))
         }
         var scope = Data((profile.subscription?.absoluteString ?? "").utf8)
         scope.append(0)
@@ -146,9 +147,12 @@ extension Configuration {
             scope: Data(SHA256.hash(data: scope)))
         audit.listener = grant
         let same = profile.dnsAuthorization == grant
-        let action = raw == grant.address ? "监听 \(grant.address)" : "从 \(raw) 限制为 \(grant.address)"
-        let purpose = selfReferences > 0 ? "节点解析依赖此服务" : "为本机提供 DNS 查询"
-        audit.note("dns.listen", same ? .user : .review, action + "。" + purpose + "，局域网不可访问。")
+        let action =
+            raw == grant.address
+            ? L10n.t("dns.action.listen", grant.address)
+            : L10n.t("dns.action.narrow", raw, grant.address)
+        let purpose = selfReferences > 0 ? L10n.t("dns.purpose.node") : L10n.t("dns.purpose.local")
+        audit.note("dns.listen", same ? .user : .review, L10n.t("dns.listenSummary", action, purpose))
         pairs.append(("listen", Node(grant.address, .implicit, .doubleQuoted)))
         return Node(pairs)
     }

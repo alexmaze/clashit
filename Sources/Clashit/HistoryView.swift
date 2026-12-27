@@ -1,5 +1,6 @@
 import Charts
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 struct UsagePage: View {
@@ -13,13 +14,13 @@ struct UsagePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Picker("时间", selection: $range) {
-                    ForEach(HistoryRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 280)
+                Picker(L10n.t("history.range.label"), selection: $range) {
+                    ForEach(HistoryRange.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 310)
                 Spacer()
-                Text(client.active.name).foregroundStyle(Ink.sub).lineLimit(1)
-                Button("清除历史", systemImage: "trash") { clear = true }.labelStyle(.iconOnly)
-                    .help("清除所有配置的本地流量历史")
+                Text(client.active.displayName).foregroundStyle(Ink.sub).lineLimit(1)
+                Button(L10n.t("usage.clearHistory"), systemImage: "trash") { clear = true }.labelStyle(.iconOnly)
+                    .help(L10n.t("usage.clearHistoryHelp"))
             }.padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             if !errorText.isEmpty {
@@ -28,8 +29,8 @@ struct UsagePage: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if snapshot.points.isEmpty {
                 IdleArtwork(
-                    client: client, title: "这段时间暂无流量",
-                    note: client.running ? "通过当前配置产生流量后，趋势和排行将在这里更新。" : "启动内核后开始统计，最近 30 天的汇总会保留在这台 Mac 上。")
+                    client: client, title: L10n.t("usage.empty.title"),
+                    note: client.running ? L10n.t("usage.empty.runningNote") : L10n.t("usage.empty.stoppedNote"))
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 13) {
@@ -39,37 +40,36 @@ struct UsagePage: View {
                             ).monospacedDigit()
                             Spacer()
                             if let start = snapshot.points.first?.id, let end = snapshot.points.last?.id {
-                                Text(
-                                    start.formatted(.dateTime.month().day()) + " – "
-                                        + end.formatted(.dateTime.month().day())
-                                ).foregroundStyle(Ink.sub)
+                                Text(L10n.monthDay(start) + " – " + L10n.monthDay(end)).foregroundStyle(Ink.sub)
                             }
                         }
                         HStack(spacing: 18) {
                             Label(bytes(snapshot.download), systemImage: "arrow.down").foregroundStyle(Ink.down)
                             Label(bytes(snapshot.upload), systemImage: "arrow.up").foregroundStyle(Ink.up)
                             Spacer()
-                            if !client.running { Text("离线 · 历史记录").foregroundStyle(Ink.quiet) }
+                            if !client.running { Text(L10n.t("usage.offlineBadge")).foregroundStyle(Ink.quiet) }
                         }.monospacedDigit()
                         Chart(snapshot.points) { point in
                             BarMark(
-                                x: .value("时间", point.id, unit: range == .today ? .hour : .day),
-                                y: .value("下载", Double(point.download) / 1_048_576), width: .ratio(0.6)
+                                x: .value(L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
+                                y: .value(L10n.t("overview.download"), Double(point.download) / 1_048_576),
+                                width: .ratio(0.6)
                             ).foregroundStyle(Ink.down)
                             BarMark(
-                                x: .value("时间", point.id, unit: range == .today ? .hour : .day),
-                                y: .value("上传", Double(point.upload) / 1_048_576), width: .ratio(0.6)
+                                x: .value(L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
+                                y: .value(L10n.t("overview.upload"), Double(point.upload) / 1_048_576),
+                                width: .ratio(0.6)
                             ).foregroundStyle(Ink.up)
                         }.chartYAxisLabel("MB").frame(height: 157).padding(.vertical, 8)
                         Divider()
                         HStack {
-                            Text("流量排行").font(.headline)
+                            Text(L10n.t("usage.ranking.title")).font(.headline)
                             Spacer()
-                            Picker("维度", selection: $client.usageDimension) {
-                                ForEach(TrafficDimension.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                            }.labelsHidden().pickerStyle(.segmented).frame(width: 220)
+                            Picker(L10n.t("dimension.label"), selection: $client.usageDimension) {
+                                ForEach(TrafficDimension.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }.labelsHidden().pickerStyle(.segmented).frame(width: 248)
                         }
-                        Text("总量来自内核计数器。排行按连接采样估算，可能遗漏短连接。").foregroundStyle(.secondary).font(.caption)
+                        Text(L10n.t("usage.ranking.note")).foregroundStyle(.secondary).font(.caption)
                         ForEach(snapshot.rows) { row in
                             Button {
                                 client.connectionQuery = row.id
@@ -78,9 +78,9 @@ struct UsagePage: View {
                             } label: {
                                 VStack(spacing: 7) {
                                     HStack {
-                                        Text(row.id).fontWeight(.medium).lineLimit(1)
+                                        Text(TrafficLabel.localized(row.id)).fontWeight(.medium).lineLimit(1)
                                         Spacer()
-                                        Text("\(row.count) 次").foregroundStyle(.secondary)
+                                        Text(L10n.t("count.requests", row.count)).foregroundStyle(.secondary)
                                         Text("↓ " + bytes(row.download)).frame(width: 105, alignment: .trailing)
                                         Text("↑ " + bytes(row.upload)).frame(width: 105, alignment: .trailing)
                                     }.monospacedDigit()
@@ -93,14 +93,14 @@ struct UsagePage: View {
                                         }
                                     }.frame(height: 5).background(Ink.tone).clipShape(Capsule())
                                 }.padding(.vertical, 5).contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(!client.running).help("筛选当前会话中的连接")
+                            }.buttonStyle(.plain).disabled(!client.running).help(L10n.t("usage.ranking.filterHelp"))
                         }
                     }.padding(22)
                 }
             }
         }
-        .confirmationDialog("清除全部配置的流量历史？此操作无法撤销。", isPresented: $clear) {
-            Button("清除全部历史", role: .destructive) {
+        .confirmationDialog(L10n.t("usage.clearConfirm"), isPresented: $clear) {
+            Button(L10n.t("usage.clearConfirmButton"), role: .destructive) {
                 do {
                     try client.history.clear()
                     snapshot = TrafficHistory()
@@ -161,9 +161,10 @@ struct OfflineView: View {
         if let data = client.offline {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Label("离线预览", systemImage: "eye").font(.callout.weight(.medium)).foregroundStyle(Ink.active)
+                    Label(L10n.t("offline.badge"), systemImage: "eye").font(.callout.weight(.medium))
+                        .foregroundStyle(Ink.active)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(Ink.tone, in: Capsule())
-                    Text(client.active.name + " · 只读").foregroundStyle(Ink.sub).lineLimit(1)
+                    Text(L10n.t("offline.readOnly", client.active.displayName)).foregroundStyle(Ink.sub).lineLimit(1)
                     Spacer()
                     PowerButton(client: client)
                 }.padding(.horizontal, 20).padding(.vertical, 13)
@@ -189,7 +190,9 @@ struct OfflineView: View {
                     if !query.isEmpty {
                         ContentUnavailableView.search(text: query)
                     } else {
-                        ContentUnavailableView(rules ? "配置中没有分流规则" : "配置中没有策略组", systemImage: client.page.symbol)
+                        ContentUnavailableView(
+                            rules ? L10n.t("offline.emptyRules") : L10n.t("offline.emptyGroups"),
+                            systemImage: client.page.symbol)
                     }
                 } else {
                     ScrollView {
@@ -201,11 +204,14 @@ struct OfflineView: View {
                                         Text(data.rules[i]).textSelection(.enabled).frame(
                                             maxWidth: .infinity, alignment: .leading)
                                         if data.rules[i].uppercased().hasPrefix("RULE-SET,") {
-                                            Text("集合待加载").foregroundStyle(Ink.sub)
+                                            Text(L10n.t("offline.providerPending")).foregroundStyle(Ink.sub)
                                         }
                                         Text(
                                             i < data.priorityCount
-                                                ? "优先规则" : (client.active.subscription == nil ? "配置规则" : "订阅规则")
+                                                ? L10n.t("offline.rule.priority")
+                                                : (client.active.subscription == nil
+                                                    ? L10n.t("offline.rule.profile")
+                                                    : L10n.t("offline.rule.subscription"))
                                         ).foregroundStyle(Ink.active)
                                     }.padding(.vertical, 4)
                                     Divider()
@@ -217,12 +223,15 @@ struct OfflineView: View {
                                         Text(group.name).font(.headline)
                                         Text(
                                             [
-                                                "select": "手动", "url-test": "自动测速", "fallback": "故障转移",
-                                                "load-balance": "负载均衡",
+                                                "select": L10n.t("offline.groupType.select"),
+                                                "url-test": L10n.t("offline.groupType.urlTest"),
+                                                "fallback": L10n.t("offline.groupType.fallback"),
+                                                "load-balance": L10n.t("offline.groupType.loadBalance"),
                                             ][group.type] ?? group.type
                                         ).font(.caption).foregroundStyle(.secondary)
                                         if !group.providers.isEmpty {
-                                            Text("集合待加载").font(.caption).foregroundStyle(Ink.sub)
+                                            Text(L10n.t("offline.providerPending")).font(.caption)
+                                                .foregroundStyle(Ink.sub)
                                         }
                                     }.padding(.top, 7)
                                     let showAll =
@@ -244,9 +253,9 @@ struct OfflineView: View {
                 }
             }
         } else if client.previewLoading {
-            ProgressView("正在读取当前配置…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView(L10n.t("offline.loading")).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            IdleArtwork(client: client, title: "暂时无法预览", note: "请在配置文件中检查当前配置。")
+            IdleArtwork(client: client, title: L10n.t("offline.error.title"), note: L10n.t("offline.error.note"))
         }
     }
     func members(_ names: [String], providers: [String]) -> some View {
@@ -257,7 +266,7 @@ struct OfflineView: View {
                         Ink.tone, in: RoundedRectangle(cornerRadius: 11))
             }
             ForEach(providers, id: \.self) { provider in
-                Label(provider + " · 待加载", systemImage: "icloud").foregroundStyle(Ink.sub)
+                Label(L10n.t("offline.providerLabel", provider), systemImage: "icloud").foregroundStyle(Ink.sub)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(13).background(
                         Ink.tone, in: RoundedRectangle(cornerRadius: 11))
             }

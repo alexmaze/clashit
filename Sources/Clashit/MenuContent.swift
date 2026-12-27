@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 struct MenuContent: View {
@@ -9,8 +10,12 @@ struct MenuContent: View {
     private func show(_ page: Page) {
         client.ensureRegularActivationPolicy()
         client.page = page
-        openWindow(id: "main")
+        openWindow(id: SceneID.main)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func showSettings() {
+        client.revealSettings { openWindow(id: SceneID.settings) }
     }
 
     var body: some View {
@@ -25,7 +30,7 @@ struct MenuContent: View {
                 RoutePicker(client: client)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Text("系统代理").font(.system(size: 12, weight: .medium))
+                    Text(L10n.t("menubar.systemProxy")).font(.system(size: 12, weight: .medium))
                     ProxySwitch(client: client).labelsHidden()
                 }.fixedSize()
             }.frame(height: 32)
@@ -35,7 +40,7 @@ struct MenuContent: View {
         }
         .lineLimit(1)
         .padding(.horizontal, 18)
-        .frame(width: 352, height: 340)
+        .frame(width: 396, height: 340)
         .foregroundStyle(Ink.label).tint(Ink.blue)
         .background(alignment: .top) {
             LandscapeView(scene: client.landscape, night: scheme == .dark).equatable().frame(height: 126)
@@ -51,7 +56,8 @@ struct MenuContent: View {
                 Text("↓ " + rate(points.last?.down ?? 0)).foregroundStyle(Ink.down)
                 Text("↑ " + rate(points.last?.up ?? 0)).foregroundStyle(Ink.up)
                 Spacer(minLength: 0)
-                Text(client.network.showCore ? "代理流量" : "本机网络").foregroundStyle(Ink.quiet)
+                Text(client.network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
+                    .foregroundStyle(Ink.quiet)
             }.font(.callout.monospacedDigit()).frame(height: 16)
             Group {
                 if let error = client.message {
@@ -69,7 +75,9 @@ struct MenuContent: View {
                             client.message = nil
                         } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.quiet)
-                        }.buttonStyle(.plain).help("忽略提示").accessibilityLabel("忽略错误提示")
+                        }.buttonStyle(.plain)
+                            .help(L10n.t("menubar.dismissError"))
+                            .accessibilityLabel(L10n.t("menubar.dismissErrorAccessibility"))
                     }
                 } else {
                     Scope(points: points, seconds: 60, compact: true)
@@ -84,7 +92,7 @@ struct MenuContent: View {
             Menu {
                 if !client.profiles.isEmpty {
                     Picker(
-                        "配置文件",
+                        L10n.t("page.profiles"),
                         selection: Binding(
                             get: { client.active.id },
                             set: { id in
@@ -94,17 +102,19 @@ struct MenuContent: View {
                                 }
                             })
                     ) {
-                        ForEach(client.profiles) { profile in Text(profile.name).tag(profile.id) }
+                        ForEach(client.profiles) { profile in Text(profile.displayName).tag(profile.id) }
                     }.pickerStyle(.inline)
                     Divider()
                 }
                 if !client.library.pending.isEmpty {
-                    Button("\(client.library.pending.count) 份配置待处理") { show(.profiles) }
+                    Button(L10n.t("count.pendingProfiles", client.library.pending.count)) { show(.profiles) }
                 }
-                Button("管理配置…") { show(.profiles) }
+                Button(L10n.t("menubar.manageProfiles")) { show(.profiles) }
             } label: {
-                menuLabel(client.library.pending.isEmpty ? "配置" : "待处理", symbol: Page.profiles.symbol)
-            }.disabled(client.busy).help("当前配置 · " + client.active.name)
+                menuLabel(
+                    client.library.pending.isEmpty ? L10n.t("menubar.profiles") : L10n.t("menubar.pending"),
+                    symbol: Page.profiles.symbol)
+            }.disabled(client.busy).help(L10n.t("menubar.currentProfileHelp", client.active.displayName))
             Spacer(minLength: 0)
             Menu {
                 if let group = groups.first, groups.count == 1 {
@@ -115,10 +125,11 @@ struct MenuContent: View {
                     }
                 }
                 Divider()
-                Button("管理策略组…") { show(.nodes) }
+                Button(L10n.t("menubar.manageProxies")) { show(.nodes) }
             } label: {
-                menuLabel("策略组", symbol: Page.nodes.symbol)
-            }.disabled(client.busy || !client.running).help(client.running ? "切换节点" : "启动内核后可切换节点")
+                menuLabel(L10n.t("menubar.proxies"), symbol: Page.nodes.symbol)
+            }.disabled(client.busy || !client.running)
+                .help(client.running ? L10n.t("menubar.switchProxyHelp") : L10n.t("menubar.switchProxyDisabledHelp"))
             Spacer(minLength: 0)
             Button {
                 client.connectionQuery = ""
@@ -126,7 +137,7 @@ struct MenuContent: View {
                 show(.connections)
             } label: {
                 HStack(spacing: 6) {
-                    Text("活动连接")
+                    Text(L10n.t("menubar.activeConnections"))
                     Text("\(client.ledger.live.count)").monospacedDigit().foregroundStyle(Ink.blue)
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                 }.frame(height: 24).contentShape(Rectangle())
@@ -153,17 +164,19 @@ struct MenuContent: View {
 
     private var footer: some View {
         HStack {
-            Button("打开主窗口") { show(.home) }
+            Button(L10n.t("menubar.openMainWindow")) { show(.home) }
             Spacer()
             TunnelSwitch(client: client).controlSize(.mini)
-            SettingsLink { Image(systemName: "gearshape") }
-                .simultaneousGesture(TapGesture().onEnded { client.ensureRegularActivationPolicy() })
-                .help("设置 ⌘,").accessibilityLabel("打开设置")
+            Button {
+                showSettings()
+            } label: {
+                Image(systemName: "gearshape").contentShape(Rectangle())
+            }.help(L10n.t("common.settingsShortcutHelp")).accessibilityLabel(L10n.t("common.openSettings"))
             Button {
                 NSApp.terminate(nil)
             } label: {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
-            }.help("退出 Clashit").accessibilityLabel("退出 Clashit")
+            }.help(L10n.t("common.quit")).accessibilityLabel(L10n.t("common.quit"))
         }.buttonStyle(.borderless)
     }
 }

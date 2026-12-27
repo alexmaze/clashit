@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Darwin
 import Foundation
@@ -75,7 +76,7 @@ func trialCommitRefreshAndRollback() async throws {
     let grant = try #require(try Configuration.audit(profile, port: client.port).listener)
     try await client.applyVersion(first, consent: grant, desired: .rule, globalNode: nil)
     #expect(client.running && client.library.current?.revision == first)
-    #expect(client.library.evidence[first]?.checks.contains("节点拨号与本机 DNS 应答相符") == true)
+    #expect(client.library.evidence[first]?.checks.contains(L10n.t("activation.check.dnsPeerMatch")) == true)
     let original = try #require(client.launch)
     let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
     defer { close(socket) }

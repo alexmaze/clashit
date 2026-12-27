@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 import Yams
 
@@ -19,20 +20,24 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
     // Old useSystemNodeDNS keys are intentionally ignored when decoding the raw source.
     public var dnsAuthorization: DNSAuthorization?
     public var revision: UUID?
+    public var displayName: String {
+        id == Self.local.id ? L10n.t("profile.builtIn.name") : name
+    }
+
     public static let local = Profile(
-        id: UUID(uuidString: "EB761EA5-D7A7-4B73-B295-4CE52A6F98B0")!, name: "本地直连",
+        id: UUID(uuidString: "EB761EA5-D7A7-4B73-B295-4CE52A6F98B0")!, name: "Local Direct",
         yaml: """
             mode: rule
             find-process-mode: always
             proxy-groups:
-              - name: 默认出口
+              - name: Default
                 type: select
                 proxies: [DIRECT, REJECT]
             rules:
               - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
               - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
               - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
-              - MATCH,默认出口
+              - MATCH,Default
             """)
 
     public init(id: UUID = UUID(), name: String, subscription: URL? = nil, yaml: String) {
@@ -46,11 +51,11 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
     public static let example = """
         mode: rule
         proxy-groups:
-          - name: 默认策略
+          - name: Default
             type: select
             proxies: [DIRECT, REJECT]
         rules:
-          - MATCH,默认策略
+          - MATCH,Default
         """
 }
 

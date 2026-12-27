@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 import Testing
 
@@ -32,7 +33,7 @@ import Testing
     #expect(global.group == "GLOBAL")
     #expect(global.destination == "US 02")
     let direct = Outlet(mode: .direct, rules: rules, proxies: proxies, fallback: nil)
-    #expect(direct.name == "本地直连")
+    #expect(direct.name == L10n.t("outlet.direct"))
     #expect(direct.group == nil)
 }
 

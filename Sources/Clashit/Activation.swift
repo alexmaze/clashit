@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import Foundation
 import TunnelKit
 
@@ -10,7 +11,7 @@ extension Client {
     func apply(_ selected: Profile, consent: DNSAuthorization?, mode desired: Mode, globalNode: String?) {
         guard let id = selected.revision, !busy else { return }
         review = nil
-        job("检查配置与网络") {
+        job(L10n.t("activation.job.checking")) {
             do { try await self.applyVersion(id, consent: consent, desired: desired, globalNode: globalNode) } catch
             {
                 self.page = .profiles
@@ -35,7 +36,7 @@ extension Client {
         if let activeListener = launch?.audit.listener,
             item.audit.externalResolvers.contains(activeListener.host + ":" + String(activeListener.port))
         {
-            throw Problem("新版的外部 DNS 依赖由将要停止的内核提供，无法保持解析。")
+            throw Problem(L10n.t("activation.error.externalDNSFromStoppingCore"))
         }
         if let host = probeTarget.url.host { try await item.audit.checkExternalResolvers(host) }
     }
@@ -47,16 +48,20 @@ extension Client {
         let audit = try Configuration.audit(p, port: port, tunnel: tunnel.active)
         if audit.blocked { try audit.requireReady() }
         if audit.needsConsent {
-            guard let consent, consent == audit.listener else { throw Problem("本机 DNS 授权范围已变化。") }
+            guard let consent, consent == audit.listener else {
+                throw Problem(L10n.t("activation.error.dnsScopeChanged"))
+            }
         }
         p.dnsAuthorization = audit.listener
-        guard probeTarget.url.scheme?.lowercased() == "https" else { throw Problem("请先在网络诊断中设置 HTTPS 测速地址。") }
+        guard probeTarget.url.scheme?.lowercased() == "https" else {
+            throw Problem(L10n.t("error.exit.httpsRequired"))
+        }
         let origin = Adapter.current()
         let wasRunning = running
         let priorTunnel = tunnel.active
         let priorProxy = proxyEnabled
         let priorProcess = launch?.process
-        guard !(priorProxy && !wasRunning) else { throw Problem("请先恢复上次的系统代理。") }
+        guard !(priorProxy && !wasRunning) else { throw Problem(L10n.t("error.proxy.restoreFirst")) }
         try await preflight(p)
         let oldMode = mode
         let selections = Dictionary(
@@ -74,7 +79,7 @@ extension Client {
         guard before == library, origin.sameNetwork(.current()), priorProcess === launch?.process,
             priorTunnel == tunnel.active, priorProxy == proxyEnabled, wasRunning == running
         else {
-            throw Problem("预检期间网络或配置已变化，未切换。")
+            throw Problem(L10n.t("activation.error.networkOrProfileChanged"))
         }
         var state = library
         try state.begin(
@@ -96,7 +101,7 @@ extension Client {
             if wasRunning { forceStop() }
             oldStopped = true
             trialProfile = p
-            operation = "验证实际出口"
+            operation = L10n.t("activation.job.verifyingExit")
             var preferred = p.id == previous?.id ? selections : [:]
             if globalNode != nil && desired == .global { preferred.removeAll() }
             if let node = globalNode { preferred["GLOBAL"] = node }
@@ -106,27 +111,27 @@ extension Client {
             let proof = try await verifyTraffic(origin: origin)
             guard origin.sameNetwork(.current()), running, library.trial?.revision == id,
                 tunnel.active == priorTunnel, proxyEnabled == priorProxy
-            else { throw Problem("接管状态已变化。") }
+            else { throw Problem(L10n.t("activation.error.takeoverChanged")) }
             var next = library
             try next.commit(p, verification: proof)
             try persist(next)
             trialProfile = nil
             recoveryProblem = nil
-            toast("已验证并启用「\(p.name)」")
+            toast(L10n.t("activation.toast.activated", p.displayName))
         } catch {
-            let cause = (error as? Problem)?.message ?? "未能完成实际出口验证。"
+            let cause = (error as? Problem)?.message ?? L10n.t("activation.error.exitVerifyFailed")
             let nodeDNSFailure = dnsFailureHost != nil
             var recovery: String?
-            var status = "未启用"
+            var status = L10n.t("activation.status.notActivated")
             if oldStopped {
-                operation = "核对恢复状态"
+                operation = L10n.t("activation.job.checkingRecovery")
                 if tunnel.active { await tunnel.finishRouting() }
                 if proxyEnabled {
                     if origin.sameNetwork(.current()) {
                         do {
                             token = try proxy.suspendForTunnel(port: port)
                             proxyEnabled = false
-                        } catch { recovery = "系统代理已变化，未覆盖当前设置。" }
+                        } catch { recovery = L10n.t("activation.recovery.proxyChanged") }
                     } else if proxy.hasBackup {
                         try? proxy.restore()
                         proxyEnabled = proxy.hasBackup
@@ -135,7 +140,7 @@ extension Client {
                 forceStop()
                 trialProfile = nil
                 if !origin.sameNetwork(.current()) {
-                    recovery = "网络已变化，未重写网络设置。请核对当前系统代理和 TUN。"
+                    recovery = L10n.t("activation.recovery.networkChanged")
                 } else if wasRunning && previous != nil && recovery == nil {
                     do {
                         try await startChecked(
@@ -143,26 +148,32 @@ extension Client {
                             restoreTunnel: priorTunnel, origin: origin)
                         _ = try await verifyTraffic(origin: origin)
                         guard proxyEnabled == priorProxy, tunnel.active == priorTunnel, mode == oldMode else {
-                            throw Problem("接管方式未恢复。")
+                            throw Problem(L10n.t("activation.recovery.takeoverNotRestored"))
                         }
-                        status = "已恢复原版本并复核"
+                        status = L10n.t("activation.status.restoredPrevious")
                     } catch {
-                        recovery = "原版本恢复未通过。请检查网络、原节点和接管状态后重新验证。"
+                        recovery = L10n.t("activation.recovery.previousFailed")
                     }
                 } else if wasRunning {
-                    recovery = "没有经验证的恢复点。已停止本次试用，请重新审查。"
+                    recovery = L10n.t("activation.recovery.noBaseline")
                 }
             } else if detached {
-                do { try resumeProxy(token, adapter: origin) } catch { recovery = "系统代理未恢复，请检查网络设置。" }
+                do { try resumeProxy(token, adapter: origin) } catch {
+                    recovery = L10n.t("activation.recovery.proxyNotRestored")
+                }
             } else {
-                status = "未切换"
+                status = L10n.t("activation.status.notSwitched")
             }
             let attribution =
-                !origin.sameNetwork(.current()) ? "网络变化，未验证" : (baseline && nodeDNSFailure ? "节点解析失败" : "未验证")
+                !origin.sameNetwork(.current())
+                ? L10n.t("activation.attribution.networkChanged")
+                : (baseline && nodeDNSFailure
+                    ? L10n.t("activation.attribution.nodeDNSFailed")
+                    : L10n.t("activation.attribution.unverified"))
             var next = library
             next.abort("\(attribution) · \(cause)", warning: recovery)
             do { try persist(next) } catch {
-                recoveryProblem = "无法保存恢复状态。上次提交仍有效，请检查磁盘空间和钥匙串并重启。"
+                recoveryProblem = L10n.t("activation.error.cannotPersistRecovery")
                 throw Problem(recoveryProblem!)
             }
             throw Problem("\(cause) \(recovery ?? status)")
@@ -173,42 +184,46 @@ extension Client {
         mode desired: Mode, selections: [String: String], proxyToken: SystemProxy.ResumeToken?,
         restoreTunnel: Bool, origin: Adapter
     ) async throws {
-        guard origin.sameNetwork(.current()) else { throw Problem("网络已变化。") }
+        guard origin.sameNetwork(.current()) else { throw Problem(L10n.t("activation.error.networkChanged")) }
         if restoreTunnel {
             try await launchTunnel(mode: desired, exclusions: tunnel.networks, token: proxyToken, adapter: origin)
         } else {
             try await start()
         }
-        guard let item = launch, origin.sameNetwork(.current()) else { throw Problem("内核或网络状态已变化。") }
+        guard let item = launch, origin.sameNetwork(.current()) else {
+            throw Problem(L10n.t("activation.error.coreOrNetworkChanged"))
+        }
         for (group, choice) in selections where proxies[group]?.type == "Selector" {
             guard proxies[group]?.all?.contains(choice) == true else {
                 if group == "GLOBAL" && desired != .global { continue }
-                throw Problem("先前所选节点已不在策略组中，未自动改走其他出口。")
+                throw Problem(L10n.t("activation.error.nodeMissingFromGroup"))
             }
             if proxies[group]?.now != choice { try await item.api.select(group: group, name: choice) }
         }
         try await item.api.changeMode(desired)
         try await synchronize(item)
-        guard mode == desired else { throw Problem("运行模式未生效。") }
+        guard mode == desired else { throw Problem(L10n.t("activation.error.modeNotApplied")) }
         if !restoreTunnel { try resumeProxy(proxyToken, adapter: origin) }
     }
 
     func recheck() {
         guard running, !busy, let id = active.revision else { return }
-        job("复核当前接管与出口") {
+        job(L10n.t("activation.job.recheck")) {
             let proof = try await self.verifyTraffic(origin: .current())
             var db = self.library
             try db.rechecked(id, proof: proof)
             try self.persist(db)
-            self.toast("当前出口验证通过")
+            self.toast(L10n.t("activation.toast.exitVerified"))
         }
     }
 
     func verifyTraffic(origin: Adapter) async throws -> Verification {
-        guard let item = launch, let targetHost = probeTarget.url.host else { throw Problem("内核尚未就绪。") }
+        guard let item = launch, let targetHost = probeTarget.url.host else {
+            throw Problem(L10n.t("activation.error.coreNotReady"))
+        }
         let snapshot = try OfflineProfile(active)
         let needsProxy = !snapshot.servers.isEmpty || !snapshot.providerNames.isEmpty
-        if needsProxy && mode == .direct { throw Problem("直连无法验证代理，请选择规则或全局模式。") }
+        if needsProxy && mode == .direct { throw Problem(L10n.t("activation.error.directCannotVerifyProxy")) }
         var checks = ["Mihomo \(version) · \(mode.title) · 127.0.0.1:\(port)"]
         var paths: [ExitProof.Path] = [.http, .socks]
         if proxyEnabled {
@@ -220,8 +235,10 @@ extension Client {
             let sample = try NetworkPrefix.samplePublicHost(excluding: tunnel.networks)
             let external = try await TunnelVerification.route(sample.host, ipv6: sample.ipv6)
             let lan = try await TunnelVerification.route(origin.router.isEmpty ? "192.168.8.1" : origin.router)
-            guard external.hasPrefix("utun"), lan == origin.name else { throw Problem("公网路由或局域网绕过未通过。") }
-            checks.append("TUN 公网路由与局域网绕过")
+            guard external.hasPrefix("utun"), lan == origin.name else {
+                throw Problem(L10n.t("activation.error.tunRoutingCheckFailed"))
+            }
+            checks.append(L10n.t("activation.check.tunRouting"))
             paths.append(.tun)
         }
         var tested = Set<String>()
@@ -232,7 +249,7 @@ extension Client {
                 try Task.checkCancellation()
                 guard origin.sameNetwork(.current()), item.process === launch?.process, item.process.isRunning
                 else {
-                    throw Problem("网络或内核已变化，验证中止。")
+                    throw Problem(L10n.t("activation.error.abortedChanged"))
                 }
                 do {
                     let sample = try await ExitProof.verify(
@@ -241,13 +258,14 @@ extension Client {
                     if !tested.contains(sample.node) {
                         let server = snapshot.usesIPAddress(sample.node) ? nil : snapshot.servers[sample.node]
                         try await item.audit.checkDNS(target: targetHost, server: server, sample: sample)
-                        if sample.checkedPeer { checks.append("节点拨号与本机 DNS 应答相符") }
+                        if sample.checkedPeer { checks.append(L10n.t("activation.check.dnsPeerMatch")) }
                         tested.insert(sample.node)
                     }
                     let ordinal =
                         snapshot.servers.keys.sorted().firstIndex(of: sample.node).map { " #\($0+1)" } ?? ""
-                    let route = needsProxy ? "代理节点" + ordinal : "直连配置"
-                    checks.append("\(path.rawValue) · HTTPS · \(route)" + (sample.rule.map { " · " + $0 } ?? ""))
+                    let route =
+                        needsProxy ? L10n.t("activation.check.proxyNode") + ordinal : L10n.t("activation.check.directProfile")
+                    checks.append("\(path.title) · HTTPS · \(route)" + (sample.rule.map { " · " + $0 } ?? ""))
                     break
                 } catch {
                     if attempt == 3 { throw error }
@@ -256,19 +274,19 @@ extension Client {
             }
         }
         if paths.contains(.system) {
-            guard proxy.hasBackup, proxyEnabled else { throw Problem("系统代理归属已变化。") }
+            guard proxy.hasBackup, proxyEnabled else { throw Problem(L10n.t("activation.error.proxyOwnershipChanged")) }
             try await TunnelVerification.assertProxy(port: port)
         }
         if paths.contains(.tun) {
-            guard tunnel.active else { throw Problem("TUN 已关闭。") }
+            guard tunnel.active else { throw Problem(L10n.t("activation.error.tunClosed")) }
             try await TunnelVerification.assertProxy(port: nil)
         }
         try await item.checkListener()
-        if let dns = item.audit.listener { checks.append("DNS \(dns.address) · TCP / UDP 归属与应答") }
+        if let dns = item.audit.listener { checks.append(L10n.t("activation.check.dnsOwnership", dns.address)) }
         guard probeTarget == probe, expectedMode == mode, item.process === launch?.process,
             origin.sameNetwork(.current()), try await item.api.mode() == expectedMode
         else {
-            throw Problem("验证期间网络或模式已变化。")
+            throw Problem(L10n.t("activation.error.changedDuringVerify"))
         }
         let choices = proxies.values.compactMap { item -> (String, String)? in
             guard item.type == "Selector", let current = item.now else { return nil }

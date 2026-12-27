@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 import Observation
 
@@ -41,13 +42,13 @@ import Observation
                 next.trial = nil
                 next.pending = nil
                 next.pendingRollback = false
-                notice = "上次内核切换中断，已保留原版本，请核对代理和 TUN 状态。"
+                notice = L10n.t("kernel.notice.trialInterrupted")
             }
             if !store.available(next.current) {
                 let wasBundled = next.current.bundled
                 next.current = next.previous.flatMap { store.available($0) ? $0 : nil } ?? store.bundled
                 if wasBundled { next.current = store.bundled }
-                if !wasBundled { notice = "原内核不可用，已选择可用的保留版本。" }
+                if !wasBundled { notice = L10n.t("kernel.notice.recoveredFallback") }
             }
             if let previous = next.previous, !store.available(previous) || previous == next.current {
                 next.previous = nil
@@ -58,14 +59,14 @@ import Observation
             {
                 next.pending = nil
                 next.pendingRollback = false
-                notice = "待应用内核已失效，请重新检查更新。"
+                notice = L10n.t("kernel.notice.pendingInvalidated")
             }
             if saved != next { try store.save(next) }
             state = next
             if let saved { clean(saved.artifacts) }
         } catch {
             readOnly = true
-            notice = "内核管理只读。\(error.localizedDescription)"
+            notice = L10n.t("kernel.notice.readOnly", error.localizedDescription)
         }
     }
 
@@ -79,7 +80,7 @@ import Observation
     }
 
     private func change(_ edit: (inout KernelState) -> Void) throws {
-        guard !readOnly else { throw Problem("无法写入内核状态。") }
+        guard !readOnly else { throw Problem(L10n.t("error.kernel.readOnly")) }
         var next = state
         edit(&next)
         try store.save(next)
@@ -89,7 +90,7 @@ import Observation
     }
 
     public func select(_ source: KernelState.Source, externalPath: String? = nil) throws {
-        guard !working, state.trial == nil else { throw Problem("内核操作进行中。") }
+        guard !working, state.trial == nil else { throw Problem(L10n.t("error.kernel.busy")) }
         try change {
             $0.source = source
             if let externalPath { $0.externalPath = externalPath }
@@ -102,7 +103,7 @@ import Observation
         guard managed else { return state.externalPath }
         let item = selected
         let file = try await store.verifiedURL(item)
-        guard managed, selected == item else { throw Problem("内核已切换，请重试。") }
+        guard managed, selected == item else { throw Problem(L10n.t("error.kernel.changedRetry")) }
         return file.path
     }
 
@@ -115,12 +116,14 @@ import Observation
             if let previous = state.previous, (try? await store.verifiedURL(previous)) != nil {
                 fallback = previous
             }
-            guard state.current == current, managed, state.trial == nil else { throw Problem("内核状态已变化。") }
+            guard state.current == current, managed, state.trial == nil else {
+                throw Problem(L10n.t("error.kernel.stateChanged"))
+            }
             try change {
                 $0.current = fallback
                 $0.previous = nil
             }
-            notice = "原内核文件校验失败，已切换至 \(fallback.version)。"
+            notice = L10n.t("kernel.notice.downloadDamagedFallback", fallback.version.description)
         }
     }
 
@@ -134,8 +137,9 @@ import Observation
         let newer = latest.version > state.current.version
         let muted = state.mutedThrough.map { latest.version <= $0 } ?? false
         release = newer && (force || !muted) ? latest : nil
-        if force || notice?.hasPrefix("检查更新失败") == true {
-            notice = newer ? nil : "当前已是最新正式版。"
+        let failedPrefix = L10n.t("kernel.notice.checkFailed", "")
+        if force || (!failedPrefix.isEmpty && notice?.hasPrefix(failedPrefix) == true) {
+            notice = newer ? nil : L10n.t("kernel.notice.upToDate")
         }
     }
 
@@ -144,7 +148,7 @@ import Observation
     public func stage(_ item: KernelArtifact, rollback: Bool = false) throws {
         guard managed, state.trial == nil, item != state.current, store.available(item),
             rollback ? alternatives.contains(item) : item.version > state.current.version
-        else { throw Problem("待应用内核已无效，请重新检查。") }
+        else { throw Problem(L10n.t("error.kernel.pendingInvalid")) }
         try change {
             $0.pending = item
             $0.pendingRollback = rollback
@@ -153,7 +157,7 @@ import Observation
     }
 
     public func cancelPending() throws {
-        guard state.trial == nil else { throw Problem("正在试用内核。") }
+        guard state.trial == nil else { throw Problem(L10n.t("error.kernel.trialActive")) }
         try change {
             $0.pending = nil
             $0.pendingRollback = false
@@ -161,7 +165,9 @@ import Observation
     }
 
     public func beginTrial() throws -> UUID {
-        guard managed, let candidate = state.pending, state.trial == nil else { throw Problem("没有待应用内核。") }
+        guard managed, let candidate = state.pending, state.trial == nil else {
+            throw Problem(L10n.t("error.kernel.noPending"))
+        }
         let trial = KernelState.Trial(
             id: UUID(), from: state.current, to: candidate,
             rollback: state.pendingRollback, startedAt: Date())
@@ -170,7 +176,7 @@ import Observation
     }
 
     public func finish(_ id: UUID, commit: Bool) throws {
-        guard let trial = state.trial, trial.id == id else { throw Problem("内核切换记录已变化。") }
+        guard let trial = state.trial, trial.id == id else { throw Problem(L10n.t("error.kernel.trialChanged")) }
         do {
             try change {
                 if !commit { $0.lastOffered = nil }

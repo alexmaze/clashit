@@ -1,10 +1,14 @@
+import ClashL10n
 import Darwin
 import Foundation
 import SystemConfiguration
 
 public struct Adapter: Sendable, Equatable {
     public var name = ""
-    public var label = "未连接"
+    public var label = ""
+    public var displayLabel: String {
+        name.isEmpty ? L10n.t("common.disconnected") : (label.isEmpty ? name : label)
+    }
     public var ip = ""
     public var router = ""
     public var dns = [String]()
@@ -105,20 +109,48 @@ extension Statistics.Connection {
     }
     public var process: String {
         if let name = metadata.process, !name.isEmpty { return name }
-        return metadata.processPath?.split(separator: "/").last.map(String.init) ?? "未知进程"
+        return metadata.processPath?.split(separator: "/").last.map(String.init) ?? TrafficLabel.unknownProcess
     }
+    public var displayProcess: String { TrafficLabel.localized(process) }
     public var policy: String { chains?.last ?? "—" }
     public var route: String { chains?.reversed().joined(separator: "  →  ") ?? "—" }
     public var match: String { [rule, rulePayload].compactMap { $0 }.joined(separator: "  ") }
     public var searchable: String {
-        [host, metadata.destinationIP ?? "", process, route, match].joined(separator: " ")
+        [host, metadata.destinationIP ?? "", process, displayProcess, route, match].joined(separator: " ")
+    }
+}
+
+/// Stable storage tokens kept compatible with existing traffic.sqlite3 databases,
+/// translated dynamically on display via `localized(_:)`.
+public enum TrafficLabel {
+    public static let unknownProcess = "未知进程"
+    public static let unknownDomain = "未知域名"
+    public static let other = "其他"
+    public static let unknown = "未知"
+
+    public static func localized(_ stored: String) -> String {
+        switch stored {
+        case unknownProcess: L10n.t("common.unknownProcess")
+        case unknownDomain: L10n.t("common.unknownDomain")
+        case other: L10n.t("common.other")
+        case unknown: L10n.t("common.unknown")
+        default: stored
+        }
     }
 }
 
 public enum TrafficDimension: String, CaseIterable, Sendable {
+    // Keep rawValues unchanged so existing traffic.sqlite3 rows remain queryable.
     case host = "域名"
     case process = "进程"
     case policy = "策略"
+    public var title: String {
+        switch self {
+        case .host: L10n.t("dimension.host")
+        case .process: L10n.t("dimension.process")
+        case .policy: L10n.t("dimension.policy")
+        }
+    }
     public func key(_ c: Statistics.Connection) -> String {
         switch self {
         case .host: c.host
@@ -178,14 +210,17 @@ public struct Ledger: Sendable {
             next[item.id] = Track(connection: item, firstSeen: old?.firstSeen ?? time)
             for dimension in TrafficDimension.allCases {
                 var key = dimension.key(item)
-                if buckets[dimension, default: [:]].count >= 5000 && buckets[dimension]?[key] == nil { key = "其他" }
+                if buckets[dimension, default: [:]].count >= 5000 && buckets[dimension]?[key] == nil {
+                    key = TrafficLabel.other
+                }
                 var usage = buckets[dimension]?[key] ?? Usage(id: key)
                 let rx = max(0, item.download - (old?.connection.download ?? 0))
                 let tx = max(0, item.upload - (old?.connection.upload ?? 0))
                 if old == nil || rx > 0 || tx > 0 {
                     changes.append(
                         UsageDelta(
-                            dimension: dimension.rawValue, key: key == "其他" ? key : dimension.archiveKey(item),
+                            dimension: dimension.rawValue,
+                            key: key == TrafficLabel.other ? key : dimension.archiveKey(item),
                             down: rx, up: tx, count: old == nil ? 1 : 0))
                 }
                 usage.download += rx

@@ -16,20 +16,22 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
     func prepare(reply: @escaping @Sendable (FileHandle?, String?) -> Void) {
         queue.async { [self] in
             guard !closed, descriptor == nil else {
-                reply(nil, "服务状态已变化。")
+                reply(nil, TunnelWireError.stateChanged.encoded)
                 return
             }
             var buffer = [CChar](repeating: 0, count: Int(IFNAMSIZ))
             let fd = clashit_utun_open(&buffer, UInt32(buffer.count))
             guard fd >= 0 else {
-                reply(nil, "macOS 未允许创建 utun 接口。")
+                reply(nil, TunnelWireError.utunDenied.encoded)
                 return
             }
             let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             descriptor = handle
             name = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             do {
-                guard name.hasPrefix("utun"), Int(name.dropFirst(4)) != nil else { throw TunnelError("虚拟接口名称无效。") }
+                guard name.hasPrefix("utun"), Int(name.dropFirst(4)) != nil else {
+                    throw TunnelError(.invalidInterface)
+                }
                 try run(
                     "/sbin/ifconfig",
                     [name, "inet", "198.18.0.1", "198.18.0.2", "netmask", "255.255.255.252", "mtu", "1500", "up"])
@@ -37,7 +39,7 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
                 reply(handle, nil)
             } catch {
                 cleanup()
-                reply(nil, error.localizedDescription)
+                reply(nil, (error as? TunnelError)?.wire?.encoded ?? error.localizedDescription)
             }
         }
     }
@@ -52,10 +54,7 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
             let err = String(decoding: result.stderr, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let suffix = [detail, err.isEmpty ? nil : String(err.prefix(160))].compactMap { $0 }.joined(separator: " · ")
-            if suffix.isEmpty {
-                throw TunnelError("无法配置 \(name)，请检查其他 VPN 的路由占用。")
-            }
-            throw TunnelError("无法配置 \(name)（\(suffix)），请检查其他 VPN 的路由占用。")
+            throw TunnelError(.configureFailed(interface: name, detail: suffix.isEmpty ? nil : suffix))
         }
     }
     private func route(_ action: String, _ prefix: NetworkPrefix) throws {
@@ -67,7 +66,7 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
     func activate(exclusions: [String], reply: @escaping @Sendable (String?) -> Void) {
         queue.async { [self] in
             guard descriptor != nil, !closed, installed.isEmpty else {
-                reply("TUN 未就绪。")
+                reply(TunnelWireError.notReady.encoded)
                 return
             }
             do {
@@ -78,7 +77,7 @@ final class TunnelSession: NSObject, TunnelProtocol, @unchecked Sendable {
                 reply(nil)
             } catch {
                 cleanup()
-                reply(error.localizedDescription)
+                reply((error as? TunnelError)?.wire?.encoded ?? error.localizedDescription)
             }
         }
     }
@@ -171,7 +170,7 @@ do {
     listener.setConnectionCodeSigningRequirement(try TunnelService.requirement(forPeer: "Clashit"))
 } catch {
     Logger(subsystem: TunnelService.name, category: "startup").error(
-        "无法验证主程序：\(error.localizedDescription, privacy: .public)")
+        "Failed to verify main app: \(error.localizedDescription, privacy: .public)")
     exit(EXIT_FAILURE)
 }
 signal(SIGTERM, SIG_IGN)

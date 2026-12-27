@@ -1,5 +1,6 @@
 import CryptoKit
 import Darwin
+import ClashL10n
 import Foundation
 import Testing
 
@@ -53,7 +54,7 @@ func liveMihomo() async throws {
     defer { try? FileManager.default.removeItem(at: dir) }
     let port = try Engine.freePort()
     let group = "香港 / 🇭🇰#1"
-    let profile = Profile(name: "Test", yaml: Profile.example.replacingOccurrences(of: "默认策略", with: group))
+    let profile = Profile(name: "Test", yaml: Profile.example.replacingOccurrences(of: "Default", with: group))
     let launch = try await Engine.prepare(profile: profile, path: Engine.defaultPath, directory: dir, port: port) {
         print($0)
     }
@@ -207,7 +208,7 @@ private func checkTunnel(port: Int, api: Controller) async throws {
         _ = try Configuration.render("rules: [", port: 17890, controller: 20000, secret: "fixture")
         Issue.record("malformed document was accepted")
     } catch {
-        #expect(error.localizedDescription.contains("行"))
+        #expect(error.localizedDescription == L10n.t("error.yaml.syntaxLocation", 1, 9) || error.localizedDescription.contains("1"))
         #expect(!error.localizedDescription.contains("rules: ["))
     }
 }

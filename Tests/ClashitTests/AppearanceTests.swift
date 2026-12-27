@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 import Testing
 
@@ -79,15 +80,48 @@ func previewAppearance() async throws {
               - {name: Demo, type: http, server: example.org, port: 3128}
             rules: ["MATCH,Demo"]
             """)
-    try await save(
-        ProfileReview(client: client, profile: candidate), "Review.png", NSSize(width: 640, height: 610),
-        night: true)
-    client.page = .nodes
-    try await save(AlpineWindow(client: client), "Offline.png", size, night: true)
-    client.page = .connections
-    try await save(AlpineWindow(client: client), "Empty.png", size, night: false)
-    try await save(Preferences(client: client), "Appearance.png", NSSize(width: 520, height: 640), night: true)
-    try await save(
-        Form { KernelSettingsView(client: client) }.formStyle(.grouped),
-        "Kernel.png", NSSize(width: 520, height: 360), night: false)
+    try await Localization.shared.withMainLanguage(.zhHans) {
+        try await save(
+            ProfileReview(client: client, profile: candidate)
+                .environment(\.locale, Localization.shared.locale),
+            "Review.png", NSSize(width: 660, height: 620), night: true)
+        client.page = .nodes
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Offline.png", size, night: true)
+        client.page = .connections
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Empty.png", size, night: false)
+        try await save(
+            Preferences(client: client).environment(\.locale, Localization.shared.locale),
+            "Appearance.png", NSSize(width: 560, height: 720), night: true)
+        try await save(
+            Form { KernelSettingsView(client: client) }.formStyle(.grouped)
+                .environment(\.locale, Localization.shared.locale),
+            "Kernel.png", NSSize(width: 560, height: 360), night: false)
+        try await save(
+            MenuContent(client: client).environment(\.locale, Localization.shared.locale),
+            "Menu.png", NSSize(width: 396, height: 340), night: false)
+    }
+
+    try await Localization.shared.withMainLanguage(.en) {
+        client.page = .home
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Overview-en.png", size, night: false)
+        client.page = .nodes
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Offline-en.png", size, night: true)
+        try await save(
+            Preferences(client: client).environment(\.locale, Localization.shared.locale),
+            "Settings-en.png", NSSize(width: 560, height: 720), night: true)
+        try await save(
+            MenuContent(client: client).environment(\.locale, Localization.shared.locale),
+            "Menu-en.png", NSSize(width: 396, height: 340), night: false)
+        try await save(
+            ProfileReview(client: client, profile: candidate).environment(\.locale, Localization.shared.locale),
+            "Review-en.png", NSSize(width: 660, height: 620), night: true)
+    }
 }

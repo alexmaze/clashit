@@ -1,3 +1,4 @@
+import ClashL10n
 import Darwin
 import Foundation
 import ProcessSupport
@@ -131,9 +132,9 @@ public enum Engine {
     }
 
     public static func freePort(_ port: Int = 0) throws -> Int {
-        guard (0...65535).contains(port) else { throw Problem("端口超出范围。") }
+        guard (0...65535).contains(port) else { throw Problem(L10n.t("error.engine.portOutOfRange")) }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd != -1 else { throw Problem("无法创建本机套接字。") }
+        guard fd != -1 else { throw Problem(L10n.t("error.engine.socketFailed")) }
         defer { close(fd) }
         var yes: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
@@ -148,7 +149,7 @@ public enum Engine {
                 bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0
             }
         }
-        guard ok else { throw Problem("无法使用本机端口 \(port)，请检查端口占用或在设置中更换。") }
+        guard ok else { throw Problem(L10n.t("error.engine.portInUse", port)) }
         return Int(UInt16(bigEndian: addr.sin_port))
     }
 
@@ -171,14 +172,14 @@ public enum Engine {
                 result.audit.listener == audit.listener, result.audit.resolvers == audit.resolvers,
                 !audit.dynamicResources, !result.audit.dynamicResources
             else {
-                throw Problem("监听或资源变化需要重新启动内核。")
+                throw Problem(L10n.t("error.engine.reloadRestartRequired"))
             }
             try await api.replace(result.yaml)
             try await checkListener()
         }
 
         public func checkListener() async throws {
-            guard process.isRunning else { throw Problem("内核进程已退出。") }
+            guard process.isRunning else { throw Problem(L10n.t("error.engine.processExited")) }
             if let dns = audit.listener {
                 try await dns.verifyOwner(process.processIdentifier)
             }
@@ -187,7 +188,7 @@ public enum Engine {
         public func checkReadiness() async throws -> String {
             let version = try await api.version()
             guard Loopback.acceptsSOCKS(port: port), !tunnel || health.ready else {
-                throw Problem("混合端口或 TUN 未就绪。")
+                throw Problem(L10n.t("error.engine.notReady"))
             }
             try await checkListener()
             return version
@@ -210,7 +211,7 @@ public enum Engine {
             do {
                 for _ in 0..<150 {
                     try Task.checkCancellation()
-                    guard process.isRunning else { throw Problem("内核提前退出，请查看日志。") }
+                    guard process.isRunning else { throw Problem(L10n.t("error.engine.earlyExit")) }
                     if let version = try? await api.version(), Loopback.acceptsSOCKS(port: port),
                         !tunnel || health.ready
                     {
@@ -219,7 +220,7 @@ public enum Engine {
                     }
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                throw Problem("控制器或混合端口未就绪，请检查端口占用和日志。")
+                throw Problem(L10n.t("error.engine.startupTimeout"))
             } catch {
                 stop()
                 throw error
@@ -251,7 +252,7 @@ public enum Engine {
         log: @escaping @Sendable (String) -> Void
     ) async throws -> Launch {
         guard FileManager.default.isExecutableFile(atPath: path) else {
-            throw Problem("找不到可执行的 Mihomo，请在设置中选择内核路径。")
+            throw Problem(L10n.t("error.engine.binaryNotFound"))
         }
         var control = try freePort()
         while control == port { control = try freePort() }
@@ -271,7 +272,7 @@ public enum Engine {
             home.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(
                 directory.resolvingSymlinksInPath().standardizedFileURL.path + "/")
         else {
-            throw Problem("配置目录已重定向，请检查本机缓存。")
+            throw Problem(L10n.t("error.engine.directoryRedirected"))
         }
         let file = home.appendingPathComponent("runtime-\(UUID().uuidString).yaml")
         guard
@@ -279,7 +280,7 @@ public enum Engine {
                 atPath: file.path, contents: Data(yaml.utf8),
                 attributes: [.posixPermissions: 0o600])
         else {
-            throw Problem("无法创建临时运行配置。")
+            throw Problem(L10n.t("error.engine.tempConfigFailed"))
         }
         let health = TunnelHealth()
         let monitoringTunnel = tunnelHandle != nil
@@ -324,7 +325,7 @@ public enum Engine {
         let check = makeProcess(["-t"])
         do {
             guard try await ChildProcess(check).run(timeout: 30) else {
-                throw Problem("Mihomo 未通过原文校验或校验超时。请检查字段类型、策略引用及资源依赖。")
+                throw Problem(L10n.t("error.engine.validationFailed"))
             }
             try Task.checkCancellation()
             return Launch(

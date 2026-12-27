@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import ServiceManagement
 import SwiftUI
 import TunnelKit
@@ -49,10 +50,10 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         do {
             result = try TunnelRegistration.install {
                 let dialog = NSAlert()
-                dialog.messageText = "允许 Clashit 管理 TUN 网络接口？"
-                dialog.informativeText = "辅助服务用于创建虚拟网卡并配置路由。关闭 TUN 后保留注册，可在设置中移除。订阅和内核仍由普通用户运行。"
-                dialog.addButton(withTitle: "继续授权")
-                dialog.addButton(withTitle: "取消")
+                dialog.messageText = L10n.t("tun.alert.authorizeTitle")
+                dialog.informativeText = L10n.t("tun.alert.authorizeMessage")
+                dialog.addButton(withTitle: L10n.t("tun.alert.continue"))
+                dialog.addButton(withTitle: L10n.t("common.cancel"))
                 return dialog.runModal() == .alertFirstButtonReturn
             }
         } catch is CancellationError {
@@ -63,9 +64,9 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         }
         if result == .requiresApproval {
             SMAppService.openSystemSettingsLoginItems()
-            throw Problem("请在系统设置的「登录项与扩展」中允许 Clashit 后再开启 TUN。当前网络设置未变。")
+            throw Problem(L10n.t("error.tunnel.needsApproval"))
         }
-        guard result == .enabled else { throw Problem("TUN 服务尚未获得系统授权。") }
+        guard result == .enabled else { throw Problem(L10n.t("error.tunnel.notAuthorized")) }
     }
     nonisolated private static func unregisterDaemonSync() throws {
         try SMAppService.daemon(plistName: TunnelService.plist).unregister()
@@ -78,12 +79,12 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
     }
 
     func remove() async throws {
-        guard !active else { throw Problem("请先关闭 TUN。") }
+        guard !active else { throw Problem(L10n.t("error.tunnel.disableFirst")) }
         defer { refresh() }
         try await Self.unregisterDaemon()
     }
     func reregister() async throws {
-        guard !active else { throw Problem("请先关闭 TUN。") }
+        guard !active else { throw Problem(L10n.t("error.tunnel.disableFirst")) }
         defer { refresh() }
         try? await Self.unregisterDaemon()
         refresh()
@@ -101,32 +102,33 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
     }
     func prepare(_ channel: NSXPCConnection) async throws -> FileHandle {
         try await withCheckedThrowingContinuation { continuation in
-            let pending = TunnelReply(continuation, seconds: 8, timeout: "等待 TUN 辅助服务响应超时。请在设置中检查服务状态。")
+            let pending = TunnelReply(continuation, seconds: 8, timeout: L10n.t("error.tunnel.prepareTimeout"))
             let remote =
                 channel.remoteObjectProxyWithErrorHandler { @Sendable error in
                     let issue = error as NSError
                     pending.resolve(
-                        .failure(Problem("无法连接 TUN 辅助服务（\(issue.domain) \(issue.code)）。请检查授权或在设置中重新注册。")))
+                        .failure(Problem(L10n.t("error.tunnel.xpcConnectFailed", issue.domain, issue.code))))
                 } as! TunnelProtocol
             remote.prepare { handle, message in
                 if let handle {
                     pending.resolve(.success(handle))
                 } else {
-                    pending.resolve(.failure(Problem(message ?? "无法创建 TUN 接口。")))
+                    let localized = message.map(TunnelWireError.localize) ?? L10n.t("error.tunnel.createFailed")
+                    pending.resolve(.failure(Problem(localized)))
                 }
             }
         }
     }
     func activate(_ channel: NSXPCConnection, networks: [String], client: Client) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let pending = TunnelReply(continuation, seconds: 20, timeout: "TUN 设置路由超时，正在恢复原连接。")
+            let pending = TunnelReply(continuation, seconds: 20, timeout: L10n.t("error.tunnel.activateTimeout"))
             let remote =
                 channel.remoteObjectProxyWithErrorHandler { @Sendable _ in
-                    pending.resolve(.failure(Problem("辅助服务断开，正在恢复原连接。")))
+                    pending.resolve(.failure(Problem(L10n.t("error.tunnel.xpcDisconnected"))))
                 } as! TunnelProtocol
             remote.activate(exclusions: networks) { message in
                 if let message {
-                    pending.resolve(.failure(Problem(message)))
+                    pending.resolve(.failure(Problem(TunnelWireError.localize(message))))
                 } else {
                     pending.resolve(.success(()))
                 }
@@ -139,7 +141,7 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
                 guard let client, let current = client.tunnel.connection, session == ObjectIdentifier(current)
                 else { return }
                 client.forceStop()
-                client.report(Problem("TUN 服务意外断开，已停止接管，请检查辅助服务状态。"))
+                client.report(Problem(L10n.t("error.tunnel.lostConnection")))
             }
         }
         channel.interruptionHandler = lost
@@ -150,7 +152,7 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         channel.interruptionHandler = nil
         channel.invalidationHandler = nil
         try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            let pending = TunnelReply(continuation, seconds: 20, timeout: "释放 TUN 路由超时。")
+            let pending = TunnelReply(continuation, seconds: 20, timeout: L10n.t("error.tunnel.releaseTimeout"))
             let remote =
                 channel.remoteObjectProxyWithErrorHandler { @Sendable _ in pending.resolve(.success(())) }
                 as! TunnelProtocol
@@ -179,7 +181,7 @@ extension Client {
     func toggleTunnel() {
         guard running, !busy else { return }
         let turnOn = !tunnel.active
-        job(turnOn ? "开启 TUN" : "关闭 TUN") {
+        job(turnOn ? L10n.t("tun.job.enable") : L10n.t("tun.job.disable")) {
             do {
                 if turnOn {
                     try await self.startTunnel()
@@ -193,13 +195,15 @@ extension Client {
     }
     private func restart(_ mode: Mode, handle: FileHandle? = nil) async throws {
         try await start(tunnelHandle: handle)
-        guard let item = launch else { throw Problem("内核尚未就绪。") }
+        guard let item = launch else { throw Problem(L10n.t("activation.error.coreNotReady")) }
         try await item.api.changeMode(mode)
         self.mode = mode
     }
     func resumeProxy(_ token: SystemProxy.ResumeToken?, adapter: Adapter?) throws {
         guard let token else { return }
-        guard adapter?.sameNetwork(.current()) == true else { throw Problem("网络已经变化，已保留当前代理设置。") }
+        guard adapter?.sameNetwork(.current()) == true else {
+            throw Problem(L10n.t("error.proxy.networkChangedKept"))
+        }
         defer { proxyEnabled = proxy.hasBackup }
         do { try proxy.enable(port: port, bypass: proxyBypassList, resuming: token) } catch {
             if proxy.hasBackup { try proxy.restore() }
@@ -210,7 +214,7 @@ extension Client {
         let exclusions = tunnel.networks
         _ = try NetworkPrefix.routes(excluding: exclusions)
         try Configuration.audit(active, port: port, tunnel: true).requireReady()
-        guard running, launch?.process.isRunning == true else { throw Problem("请先启动内核。") }
+        guard running, launch?.process.isRunning == true else { throw Problem(L10n.t("error.tunnel.startCoreFirst")) }
         let original = mode
         let adapter = Adapter.current()
         let token = try proxy.suspendForTunnel(port: port)
@@ -218,7 +222,7 @@ extension Client {
         forceStop()
         do {
             try await launchTunnel(mode: original, exclusions: exclusions, token: token, adapter: adapter)
-            toast("TUN 已开启 · 局域网直连")
+            toast(L10n.t("tun.toast.enabled"))
         } catch {
             let cause = error
             await tunnel.finishRouting()
@@ -229,7 +233,7 @@ extension Client {
                 try await restart(original)
                 try resumeProxy(token, adapter: adapter)
             } catch {
-                throw Problem("\(cause.localizedDescription) 恢复原连接时出错：\(error.localizedDescription)")
+                throw Problem(L10n.t("error.tunnel.restoreError", cause.localizedDescription, error.localizedDescription))
             }
             throw cause
         }
@@ -248,15 +252,17 @@ extension Client {
             tunnel.refresh()
             if tunnel.status == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
-                throw Problem("系统要求重新批准 TUN 辅助服务。请在「登录项与扩展」中允许 Clashit 后重试，当前网络设置未变。")
+                throw Problem(L10n.t("error.tunnel.reapprovalNeeded"))
             }
             throw error
         }
         defer { try? file.close() }
         try await restart(desired, handle: file)
-        guard running, adapter.sameNetwork(.current()) else { throw Problem("网络已变化，请重试。") }
+        guard running, adapter.sameNetwork(.current()) else {
+            throw Problem(L10n.t("error.tunnel.networkChangedRetry"))
+        }
         try await tunnel.activate(channel, networks: exclusions, client: self)
-        guard running, launch?.process.isRunning == true else { throw Problem("内核意外退出。") }
+        guard running, launch?.process.isRunning == true else { throw Problem(L10n.t("error.tunnel.coreExited")) }
         tunnel.previous = token
         tunnel.adapter = adapter
     }
@@ -268,7 +274,7 @@ extension Client {
         try stop()
         try await restart(original)
         try resumeProxy(token, adapter: adapter)
-        toast(token == nil ? "已关闭 TUN" : "已关闭 TUN，系统代理已恢复")
+        toast(token == nil ? L10n.t("tun.toast.disabled") : L10n.t("tun.toast.disabledProxyRestored"))
     }
 }
 
@@ -278,7 +284,7 @@ struct TunnelSwitch: View {
         Toggle("TUN", isOn: Binding(get: { client.tunnel.active }, set: { _ in client.toggleTunnel() }))
             .toggleStyle(.switch).controlSize(.small)
             .disabled(!client.running || client.busy)
-            .help("接管本机互联网流量，绕过局域网。切换会重启内核并中断当前连接。")
+            .help(L10n.t("tun.switchHelp"))
     }
 }
 
@@ -287,36 +293,36 @@ struct TunnelSettings: View {
     @Environment(\.scenePhase) private var phase
     var body: some View {
         @Bindable var tunnel = client.tunnel
-        Section("TUN 智能接管") {
+        Section(L10n.t("tun.settings.section")) {
             HStack {
                 TunnelSwitch(client: client)
                 Spacer()
                 Text(tunnel.summary).foregroundStyle(.secondary)
                 if tunnel.status == .notFound || tunnel.status == .notRegistered {
-                    Button("注册辅助服务") {
+                    Button(L10n.t("tun.settings.register")) {
                         do { try tunnel.authorize() } catch is CancellationError {} catch {
                             if tunnel.status != .requiresApproval { client.report(error) }
                         }
                     }.disabled(client.busy)
                 }
                 if tunnel.status == .requiresApproval {
-                    Button("前往授权") { SMAppService.openSystemSettingsLoginItems() }
+                    Button(L10n.t("tun.settings.authorize")) { SMAppService.openSystemSettingsLoginItems() }
                 }
                 if tunnel.status == .enabled {
-                    Button("重新注册") {
-                        client.job("重新注册辅助服务") {
+                    Button(L10n.t("tun.settings.reregister")) {
+                        client.job(L10n.t("tun.job.reregister")) {
                             if tunnel.active { try await client.stopTunnel() }
                             try await tunnel.reregister()
-                            client.toast("已重新注册辅助服务")
+                            client.toast(L10n.t("tun.toast.reregistered"))
                         }
                     }.disabled(client.busy)
                 }
                 if tunnel.status == .enabled || tunnel.status == .requiresApproval {
-                    Button("移除辅助服务") {
-                        client.job("移除辅助服务") {
+                    Button(L10n.t("tun.settings.remove")) {
+                        client.job(L10n.t("tun.job.remove")) {
                             if tunnel.active { try await client.stopTunnel() }
                             try await tunnel.remove()
-                            client.toast("已移除辅助服务")
+                            client.toast(L10n.t("tun.toast.removed"))
                         }
                     }.disabled(client.busy)
                 }
@@ -324,12 +330,12 @@ struct TunnelSettings: View {
             if let problem = tunnel.registrationError {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(problem).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
-                    Button("查看登录项与扩展") { SMAppService.openSystemSettingsLoginItems() }
+                    Button(L10n.t("tun.settings.openLoginItems")) { SMAppService.openSystemSettingsLoginItems() }
                 }
             }
-            TextField("额外排除网段", text: $tunnel.exclusions, prompt: Text("203.0.113.0/24"))
+            TextField(L10n.t("tun.settings.exclusionsLabel"), text: $tunnel.exclusions, prompt: Text("203.0.113.0/24"))
                 .disabled(tunnel.active || client.busy)
-            Text("默认绕过本机和局域网。多个 CIDR 用逗号分隔。切换 TUN 会重启内核，原有连接将断开。")
+            Text(L10n.t("tun.settings.exclusionsNote"))
                 .font(.callout).foregroundStyle(.secondary)
         }.onAppear { tunnel.refresh() }.onChange(of: phase) { tunnel.refresh() }
     }

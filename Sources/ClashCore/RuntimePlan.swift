@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Foundation
 import Network
@@ -16,11 +17,21 @@ public struct DNSAuthorization: Codable, Equatable, Sendable {
 
 public struct ConfigFinding: Sendable, Equatable {
     public enum Kind: String, Sendable {
-        case original = "原文"
-        case managed = "客户端"
-        case user = "已授权"
-        case review = "待授权"
-        case conflict = "冲突"
+        case original
+        case managed
+        case user
+        case review
+        case conflict
+
+        public var title: String {
+            switch self {
+            case .original: L10n.t("finding.kind.original")
+            case .managed: L10n.t("finding.kind.managed")
+            case .user: L10n.t("finding.kind.user")
+            case .review: L10n.t("finding.kind.review")
+            case .conflict: L10n.t("finding.kind.conflict")
+            }
+        }
     }
     public let key: String
     public let kind: Kind
@@ -62,12 +73,12 @@ struct RuntimePlan {
 extension Configuration {
     public static func checkSource(_ yaml: String) throws {
         guard !yaml.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<") else {
-            throw Problem("收到网页，未创建版本。")
+            throw Problem(L10n.t("error.yaml.htmlPage"))
         }
         // Inspect shape only. Duplicate keys and semantic conflicts belong in review.
         guard yaml.utf8.count <= maxSize, let root = try? compose(yaml: yaml), root.mapping != nil,
             ["proxies", "proxy-groups", "proxy-providers", "rules", "<<"].contains(where: { root[Node($0)] != nil })
-        else { throw Problem("内容不是完整的 Mihomo 配置，未创建版本。") }
+        else { throw Problem(L10n.t("error.yaml.incomplete")) }
         try requireOriginal(root)
     }
 
@@ -77,39 +88,41 @@ extension Configuration {
             root["mixed-port"] != nil, root["profile"]?["store-selected"]?.bool == true,
             root["allow-lan"]?.bool == false, root["bind-address"]?.string == "127.0.0.1"
         {
-            throw Problem("检测到运行副本，请重新下载订阅或导入本地源文件。")
+            throw Problem(L10n.t("error.yaml.runtimeCopy"))
         }
     }
 
     // Resolve merges before filtering so a hidden or duplicate key can't bypass the ownership checks.
     static func parsed(_ source: String) throws -> Node {
-        guard source.utf8.count <= maxSize else { throw Problem("配置不能超过 8 MB。") }
+        guard source.utf8.count <= maxSize else { throw Problem(L10n.t("error.profile.fileTooLarge")) }
         var remaining = 400_000
         var budget = maxSize * 2
         func expand(_ n: Node, _ depth: Int) throws -> Node {
             remaining -= 1
-            guard depth <= 80, remaining >= 0 else { throw Problem("配置展开后超过安全限制。") }
+            guard depth <= 80, remaining >= 0 else { throw Problem(L10n.t("error.yaml.expandLimit")) }
             switch n {
             case .scalar(var scalar):
                 budget -= scalar.string.utf8.count
-                guard budget >= 0 else { throw Problem("配置展开后超过安全限制。") }
+                guard budget >= 0 else { throw Problem(L10n.t("error.yaml.expandLimit")) }
                 scalar.anchor = nil
                 return .scalar(scalar)
             case .sequence(let list): return Node(try list.map { try expand($0, depth + 1) })
-            case .alias: throw Problem("配置包含无法解析的别名。")
+            case .alias: throw Problem(L10n.t("error.yaml.unresolvedAlias"))
             case .mapping(let map):
                 var keys = Set<String>()
                 var direct = [(Node, Node)]()
                 var inherited = [(Node, Node)]()
                 for pair in map {
                     guard let key = pair.key.string, keys.insert(key).inserted else {
-                        throw Problem("配置存在重复或无效字段，请检查 YAML。")
+                        throw Problem(L10n.t("error.yaml.duplicateOrInvalid"))
                     }
                     let value = try expand(pair.value, depth + 1)
                     if key == "<<", pair.key.tag == Tag(.merge) {
                         let children = value.sequence.map { Array($0) } ?? [value]
                         for child in children {
-                            guard let merged = child.mapping else { throw Problem("YAML 合并键必须引用映射。") }
+                            guard let merged = child.mapping else {
+                                throw Problem(L10n.t("error.yaml.mergeNotMapping"))
+                            }
                             inherited += merged.map { ($0.key, $0.value) }
                         }
                     } else {
@@ -122,18 +135,18 @@ extension Configuration {
         }
         let root: Node
         do {
-            guard let n = try compose(yaml: source) else { throw Problem("配置为空。") }
+            guard let n = try compose(yaml: source) else { throw Problem(L10n.t("error.yaml.empty")) }
             root = try expand(n, 0)
         } catch let error as Problem { throw error } catch let error as YamlError {
             switch error {
             case .scanner(_, _, let mark, _), .parser(_, _, let mark, _), .composer(_, _, let mark, _):
-                throw Problem("YAML 第 \(mark.line) 行、第 \(mark.column) 列有误。")
-            default: throw Problem("YAML 解析失败，请检查重复字段和语法。")
+                throw Problem(L10n.t("error.yaml.syntaxLocation", mark.line, mark.column))
+            default: throw Problem(L10n.t("error.yaml.parseFailed"))
             }
         }
         guard root.mapping != nil,
             ["proxies", "proxy-groups", "proxy-providers", "rules"].contains(where: { root[Node($0)] != nil })
-        else { throw Problem("请使用包含节点、策略组或规则的 Mihomo YAML 配置。") }
+        else { throw Problem(L10n.t("error.yaml.missingSections")) }
         return root
     }
 
@@ -151,15 +164,19 @@ extension Configuration {
             let before = old[Node(key)]
             let after = new[Node(key)]
             guard before != after else { return nil }
-            let field = key.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == nil ? "未知字段" : key
-            return (before == nil ? "新增 " : after == nil ? "删除 " : "修改 ") + field
+            let field =
+                key.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == nil
+                ? L10n.t("common.unknownField") : key
+            return before == nil
+                ? L10n.t("diff.added", field)
+                : after == nil ? L10n.t("diff.removed", field) : L10n.t("diff.modified", field)
         }
-        if profile.overrides != previous.overrides { result.append("修改本地优先规则") }
+        if profile.overrides != previous.overrides { result.append(L10n.t("diff.priorityRules")) }
         return result
     }
 
     static func sourceSummary(_ name: String, _ node: Node) -> String {
-        if let n = node.sequence?.count ?? node.mapping?.count { return "\(n) 项" }
+        if let n = node.sequence?.count ?? node.mapping?.count { return L10n.t("count.items", n) }
         if ["port", "mixed-port", "socks-port", "redir-port", "tproxy-port"].contains(name), let port = node.int {
             return String(port)
         }
@@ -167,7 +184,7 @@ extension Configuration {
             "allow-lan", "ipv6", "enable", "respect-rules", "use-hosts", "use-system-hosts", "tcp-concurrent",
             "unified-delay",
         ].contains(name), let flag = node.bool {
-            return flag ? "开启" : "关闭"
+            return flag ? L10n.t("common.enabled") : L10n.t("common.disabled")
         }
         if ["mode", "enhanced-mode", "log-level", "find-process-mode"].contains(name), let value = node.string,
             value.range(of: "^[a-zA-Z-]{1,24}$", options: .regularExpression) != nil
@@ -179,7 +196,7 @@ extension Configuration {
         {
             return value
         }
-        return "值已遮蔽"
+        return L10n.t("common.valueRedacted")
     }
 
     static func compile(_ profile: Profile, port: Int, controller: Int?, secret: String, tunnel: Bool) throws
@@ -187,7 +204,7 @@ extension Configuration {
     {
         guard (1024...65535).contains(port), controller.map({ (1024...65535).contains($0) && $0 != port }) ?? true
         else {
-            throw Problem("请使用两个不同的端口，范围为 1024–65535。")
+            throw Problem(L10n.t("error.yaml.invalidPorts"))
         }
         let root = try parsed(profile.yaml)
         try requireOriginal(root)
@@ -205,29 +222,30 @@ extension Configuration {
             "external-doh-server", "cfw-bypass",
         ]
         for (key, original) in root.mapping! {
-            guard let name = key.string else { throw Problem("存在无效字段。") }
-            let safeName = passThrough.contains(name) || owners.contains(name) ? name : "未知字段"
+            guard let name = key.string else { throw Problem(L10n.t("error.yaml.invalidField")) }
+            let safeName = passThrough.contains(name) || owners.contains(name) ? name : L10n.t("common.unknownField")
             audit.sourceRows.append(.init(key: safeName, kind: .original, detail: sourceSummary(name, original)))
             var value = original
             if owners.contains(name) {
                 let field: String
                 switch name {
                 case "mixed-port", "bind-address", "allow-lan", "port", "socks-port", "redir-port", "tproxy-port":
-                    field = "代理入口由 Clashit 管理，仅监听 127.0.0.1:\(port)"
+                    field = L10n.t("audit.managed.proxyEntry", port)
                 case "cfw-bypass":
                     guard let entries = value.sequence, entries.allSatisfy({ $0.string != nil }) else {
-                        audit.note(name, .conflict, "Windows 绕过列表格式不明确，请检查原文。")
+                        audit.note(name, .conflict, L10n.t("audit.conflict.cfwBypass"))
                         continue
                     }
-                    field = "Clash for Windows 的 \(entries.count) 项绕过设置仅保留在原文。macOS 沿用本机代理例外。"
-                case "tun": field = tunnel ? "使用本机授权的隧道参数" : "由 TUN 开关管理，订阅不能启用隧道"
-                case "profile": field = "本机仅保存策略选择"
-                default: field = "由客户端管理，忽略订阅值"
+                    field = L10n.t("count.cfwBypass", entries.count)
+                case "tun":
+                    field = tunnel ? L10n.t("audit.managed.tunAuthorized") : L10n.t("audit.managed.tunDisabled")
+                case "profile": field = L10n.t("audit.managed.profile")
+                default: field = L10n.t("audit.managed.default")
                 }
                 if ["listeners", "tunnels", "authentication"].contains(name), value.sequence?.isEmpty != true {
-                    audit.note(name, .conflict, "附加入口或认证可能改变访问权限，请移除冲突后重新审查。")
+                    audit.note(name, .conflict, L10n.t("audit.conflict.extraListeners"))
                 } else if ["interface-name", "routing-mark"].contains(name) {
-                    audit.note(name, .conflict, "订阅指定了出站网络，无法保证与当前接管方式一致。")
+                    audit.note(name, .conflict, L10n.t("audit.conflict.outboundInterface"))
                 } else {
                     audit.note(name, .managed, field)
                 }
@@ -235,8 +253,9 @@ extension Configuration {
             }
             guard passThrough.contains(name) else {
                 let safeKey =
-                    name.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == nil ? "未知字段" : name
-                audit.note(safeKey, .conflict, "未分类字段，无法确认是否改变网络行为。请检查原文。")
+                    name.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == nil
+                    ? L10n.t("common.unknownField") : name
+                audit.note(safeKey, .conflict, L10n.t("audit.conflict.unclassifiedField"))
                 continue
             }
             if name == "dns" {
@@ -244,13 +263,13 @@ extension Configuration {
                     root: root, profile: profile, dns: value, port: port, controller: controller, audit: &audit)
             }
             if name == "proxy-providers" || name == "rule-providers" {
-                guard let providers = value.mapping else { throw Problem("资源集合格式错误。") }
+                guard let providers = value.mapping else { throw Problem(L10n.t("error.yaml.invalidProviders")) }
                 for (_, provider) in providers {
                     if provider["type"]?.string == "file" {
-                        audit.note(name, .conflict, "外部文件未随原文导入，无法验证独立工作目录中的内容。")
+                        audit.note(name, .conflict, L10n.t("audit.conflict.providerFile"))
                     } else if provider["type"]?.string != "inline" {
                         audit.dynamicResources = true
-                        audit.note(name, .original, "动态集合由内核获取，远端内容不随配置版本回滚。")
+                        audit.note(name, .original, L10n.t("audit.original.providerDynamic"))
                     }
                     if let path = provider["path"]?.string {
                         let parts = path.split(separator: "/")
@@ -260,18 +279,20 @@ extension Configuration {
                             || path.contains("\\") || parts.contains("..") || path.hasPrefix("~")
                             || leaf == "cache.db" || leaf?.hasPrefix("runtime-") == true
                         {
-                            audit.note("\(name).path", .conflict, "缓存路径超出独立的配置目录或与内核文件冲突。")
+                            audit.note("\(name).path", .conflict, L10n.t("audit.conflict.providerPath"))
                         }
                     }
                 }
             }
             if name == "log-level", tunnel {
-                audit.note(name, .managed, "隧道启动需要 info 日志确认网卡就绪")
+                audit.note(name, .managed, L10n.t("audit.managed.tunLogLevel"))
                 continue
             }
             pairs.append((key, value))
             let size = original.sequence?.count ?? original.mapping?.count
-            audit.note(name, .original, size.map { "来自原文 · \($0) 项" } ?? "保留原文设置")
+            audit.note(
+                name, .original,
+                size.map { L10n.t("count.fromSourceItems", $0) } ?? L10n.t("audit.original.preserved"))
         }
         if tunnel {
             let usesResolver = root["dns"]?["enable"]?.bool == true
@@ -282,15 +303,19 @@ extension Configuration {
                 "inet6-address": ["fdfe:dcba:9876::1/126"],
             ]
             pairs += [(Node("log-level"), Node("info")), (Node("tun"), tun)]
-            audit.note("tun", .managed, "gVisor · fd 3 · MTU 1500 · 局域网绕过 · DNS 接管\(usesResolver ? "开启" : "关闭")")
+            audit.note(
+                "tun", .managed,
+                L10n.t("audit.managed.tunSummary", usesResolver ? L10n.t("common.enabled") : L10n.t("common.disabled")))
         }
         if let rules = profile.overrides, !rules.isEmpty {
-            guard root["rules"] == nil || root["rules"]?.sequence != nil else { throw Problem("规则列表格式有误。") }
+            guard root["rules"] == nil || root["rules"]?.sequence != nil else {
+                throw Problem(L10n.t("error.yaml.invalidRules"))
+            }
             var merged = rules.map { Node($0, .implicit, .doubleQuoted) }
             if let existing = root["rules"]?.sequence { merged.append(contentsOf: existing) }
             pairs.removeAll { $0.0.string == "rules" }
             pairs.append(("rules", Node(merged)))
-            audit.note("rules", .user, "本地优先规则 \(rules.count) 条，置于原规则之前")
+            audit.note("rules", .user, L10n.t("count.priorityRules", rules.count))
         }
         let overrides: Node = [
             "mixed-port": Node(String(port)), "allow-lan": "false", "bind-address": "127.0.0.1",
@@ -298,10 +323,10 @@ extension Configuration {
             "secret": Node(secret, .implicit, .doubleQuoted), "profile": ["store-selected": "true"],
         ]
         pairs += overrides.mapping!.map { ($0.key, $0.value) }
-        audit.note("mixed-port", .managed, "HTTP / SOCKS5 · 127.0.0.1:\(port)")
-        audit.note("allow-lan", .managed, "关闭局域网代理，仅绑定 IPv4 回环接口")
-        audit.note("external-controller", .managed, "仅本机访问 · 独立端口和随机密钥")
-        audit.note("profile.store-selected", .managed, "保存所选策略")
+        audit.note("mixed-port", .managed, L10n.t("audit.managed.mixedPort", port))
+        audit.note("allow-lan", .managed, L10n.t("audit.managed.allowLan"))
+        audit.note("external-controller", .managed, L10n.t("audit.managed.controller"))
+        audit.note("profile.store-selected", .managed, L10n.t("audit.managed.storeSelected"))
         var recorded = Set<String>()
         audit.rows = audit.rows.reversed().filter { row in
             row.kind != .managed || recorded.insert(row.key).inserted
@@ -310,19 +335,19 @@ extension Configuration {
         let generated = Node(pairs)
         let yaml = try serialize(node: generated)
         guard let readback = try? compose(yaml: yaml), readback == generated else {
-            throw Problem("配置生成后字段或类型发生变化，未交给内核。")
+            throw Problem(L10n.t("error.yaml.roundtripChanged"))
         }
         for (key, original) in root.mapping! where !owners.contains(key.string ?? "") {
             if key.string == "rules" && profile.overrides?.isEmpty == false { continue }
             if key.string == "dns", audit.listener != nil {
                 for (k, v) in original.mapping! where k.string != "listen" {
-                    guard readback[key]?[k] == v else { throw Problem("DNS 依赖变化，已暂停启用。") }
+                    guard readback[key]?[k] == v else { throw Problem(L10n.t("error.yaml.dnsDependencyChanged")) }
                 }
             } else if !(tunnel && key.string == "log-level"), readback[key] != original {
-                throw Problem("检测到未登记的字段变更。")
+                throw Problem(L10n.t("error.yaml.unregisteredChange"))
             }
         }
-        guard yaml.utf8.count <= maxSize * 2 else { throw Problem("运行配置过大。") }
+        guard yaml.utf8.count <= maxSize * 2 else { throw Problem(L10n.t("error.yaml.runtimeTooLarge")) }
         return RuntimePlan(audit: audit, yaml: yaml)
     }
 }

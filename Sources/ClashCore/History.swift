@@ -1,3 +1,4 @@
+import ClashL10n
 import Darwin
 import Foundation
 import Network
@@ -12,10 +13,19 @@ public struct UsageDelta: Sendable {
 }
 
 public enum HistoryRange: String, Sendable, CaseIterable {
-    case today = "今天"
-    case week = "近 7 天"
-    case month = "本月"
-    case all = "近 30 天"
+    case today
+    case week
+    case month
+    case all
+
+    public var title: String {
+        switch self {
+        case .today: L10n.t("history.range.today")
+        case .week: L10n.t("history.range.week")
+        case .month: L10n.t("history.range.month")
+        case .all: L10n.t("history.range.all")
+        }
+    }
     func start(_ now: Date, _ calendar: Calendar) -> Date {
         let today = calendar.startOfDay(for: now)
         let earliest = calendar.date(byAdding: .day, value: -29, to: today)!
@@ -56,18 +66,22 @@ public final class HistoryStore: @unchecked Sendable {
 
     private func prepare(_ sql: String) throws -> OpaquePointer {
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { throw Problem("无法读取流量统计。") }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            throw Problem(L10n.t("error.history.readFailed"))
+        }
         return stmt
     }
     private func execute(_ sql: String) throws {
-        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw Problem("无法保存流量历史，请检查磁盘空间与权限。") }
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
+            throw Problem(L10n.t("error.history.writeFailed"))
+        }
     }
     private func open(now: Date, calendar: Calendar) throws {
         if db == nil {
             do {
                 try Engine.directory(file.deletingLastPathComponent())
                 guard sqlite3_open_v2(file.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK
-                else { throw Problem("无法打开流量历史。") }
+                else { throw Problem(L10n.t("error.history.openFailed")) }
                 chmod(file.path, 0o600)
                 sqlite3_busy_timeout(db, 2000)
                 try execute(
@@ -90,7 +104,7 @@ public final class HistoryStore: @unchecked Sendable {
             let stmt = try prepare("DELETE FROM usage WHERE hour < ?")
             defer { sqlite3_finalize(stmt) }
             sqlite3_bind_int64(stmt, 1, Int64(cutoff.timeIntervalSince1970))
-            guard sqlite3_step(stmt) == SQLITE_DONE else { throw Problem("清理旧流量历史失败。") }
+            guard sqlite3_step(stmt) == SQLITE_DONE else { throw Problem(L10n.t("error.history.pruneFailed")) }
             expiredBefore = cutoff
         }
     }
@@ -125,7 +139,9 @@ public final class HistoryStore: @unchecked Sendable {
                     sqlite3_bind_int64(statement, 5, row.down)
                     sqlite3_bind_int64(statement, 6, row.up)
                     sqlite3_bind_int64(statement, 7, Int64(row.count))
-                    guard sqlite3_step(statement) == SQLITE_DONE else { throw Problem("流量历史写入失败。") }
+                    guard sqlite3_step(statement) == SQLITE_DONE else {
+                        throw Problem(L10n.t("error.history.recordFailed"))
+                    }
                 }
                 try execute("COMMIT")
             } catch {
@@ -180,7 +196,7 @@ public final class HistoryStore: @unchecked Sendable {
                     sqlite3_bind_int64(ranked, 3, until)
                     sqlite3_bind_text(ranked, 4, dimension.rawValue, -1, copy)
                     while sqlite3_step(ranked) == SQLITE_ROW {
-                        let label = sqlite3_column_text(ranked, 0).map { String(cString: $0) } ?? "未知"
+                        let label = sqlite3_column_text(ranked, 0).map { String(cString: $0) } ?? TrafficLabel.unknown
                         history.rows.append(
                             Usage(
                                 id: label, download: sqlite3_column_int64(ranked, 1),
@@ -200,7 +216,7 @@ extension TrafficDimension {
             guard let host = c.metadata.host?.lowercased(), !host.isEmpty,
                 host.rangeOfCharacter(from: CharacterSet(charactersIn: "/:?#@")) == nil,
                 IPv4Address(host) == nil, IPv6Address(host) == nil
-            else { return "未知域名" }
+            else { return TrafficLabel.unknownDomain }
             return String(host.prefix(253))
         }
         return String(key(c).prefix(255))

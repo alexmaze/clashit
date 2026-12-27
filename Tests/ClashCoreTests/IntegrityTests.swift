@@ -1,5 +1,6 @@
 import CryptoKit
 import Darwin
+import ClashL10n
 import Foundation
 import Testing
 import Yams
@@ -267,7 +268,7 @@ func ipv6LoopbackListenerOwnedByRunningCore() async throws {
     let p = Profile(name: "Windows", yaml: raw)
     let audit = try Configuration.audit(p, port: 17890)
     try audit.requireReady()
-    #expect(audit.rows.contains { $0.key == "cfw-bypass" && $0.kind == .managed && $0.detail.contains("3 项") })
+    #expect(audit.rows.contains { $0.key == "cfw-bypass" && $0.kind == .managed && $0.detail == L10n.t("count.cfwBypass", 3) })
     let rendered = try Configuration.render(p, port: 17890, controller: 19099, secret: "fixture")
     #expect(!rendered.contains("cfw-bypass") && p.yaml == raw)
     for key in ["cfw-bypass: {unknown: true}", "cfw-other: true"] {

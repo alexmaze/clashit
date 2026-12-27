@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 
 public struct KernelArtifact: Codable, Sendable, Hashable {
@@ -87,7 +88,7 @@ public struct KernelStore: Sendable {
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink == false,
             url.resolvingSymlinksInPath().path == url.path
-        else { throw Problem("内核目录已重定向。") }
+        else { throw Problem(L10n.t("error.kernelStore.dirRedirected")) }
     }
 
     func prepare() throws {
@@ -104,7 +105,7 @@ public struct KernelStore: Sendable {
         guard index.resolvingSymlinksInPath().path == index.path,
             let state = try? JSONDecoder().decode(KernelState.self, from: Data(contentsOf: index)),
             state.schemaVersion == 1
-        else { throw Problem("内核记录损坏，已保留原文件并停用自动更新。") }
+        else { throw Problem(L10n.t("error.kernelStore.corrupted")) }
         return state
     }
 
@@ -117,7 +118,7 @@ public struct KernelStore: Sendable {
                 atPath: tmp.path, contents: try JSONEncoder().encode(state),
                 attributes: [.posixPermissions: 0o600]), rename(tmp.path, index.path) == 0
         else {
-            throw Problem("无法保存内核状态，请检查目录权限和剩余空间。")
+            throw Problem(L10n.t("error.kernelStore.saveFailed"))
         }
     }
 
@@ -130,13 +131,13 @@ public struct KernelStore: Sendable {
     }
 
     public func verifiedURL(_ item: KernelArtifact) async throws -> URL {
-        guard available(item) else { throw Problem("内核文件不可用或不适用于本机。") }
+        guard available(item) else { throw Problem(L10n.t("error.kernelStore.unavailable")) }
         let file = url(for: item)
         if !item.bundled {
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size > 0, size <= 128 * 1024 * 1024,
                 KernelUpdater.hash(try Data(contentsOf: file, options: .mappedIfSafe)) == item.digest
-            else { throw Problem("本地内核完整性校验失败。") }
+            else { throw Problem(L10n.t("error.kernelStore.integrityFailed")) }
         }
         return file
     }
@@ -156,7 +157,7 @@ public struct KernelStore: Sendable {
         try await KernelUpdater.verifyVersion(at: file, expected: version)
         try Task.checkCancellation()
         guard KernelUpdater.hash(try Data(contentsOf: file, options: .mappedIfSafe)) == artifact.digest else {
-            throw Problem("暂存内核已变化，请重新下载。")
+            throw Problem(L10n.t("error.kernelStore.stagedChanged"))
         }
         try checkDirectory(root.appendingPathComponent("versions"))
         try FileManager.default.moveItem(at: temp, to: url(for: artifact).deletingLastPathComponent())

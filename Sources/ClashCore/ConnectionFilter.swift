@@ -7,7 +7,9 @@ public struct ConnectionFilter: Sendable, Equatable {
     public init() {}
     public func matches(_ connection: Statistics.Connection) -> Bool {
         (network.isEmpty || connection.metadata.network?.lowercased() == network)
-            && (process.isEmpty || connection.process.localizedCaseInsensitiveContains(process))
+            && (process.isEmpty
+                || connection.process.localizedCaseInsensitiveContains(process)
+                || connection.displayProcess.localizedCaseInsensitiveContains(process))
             && (policy.isEmpty || connection.policy.localizedCaseInsensitiveContains(policy))
     }
 

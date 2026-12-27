@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 extension Client {
@@ -30,7 +31,7 @@ extension Client {
         probeTarget = target
         UserDefaults.standard.set(target.url.absoluteString, forKey: "testURL")
         UserDefaults.standard.set(target.milliseconds / 1000, forKey: "testSeconds")
-        toast("测速设置已保存")
+        toast(L10n.t("diagnostics.toast.targetSaved"))
     }
 
     var suggestedNode: String? {
@@ -51,12 +52,12 @@ extension Client {
         guard let item = launch else { return }
         let generation = testGeneration
         let adapter = network.adapter
-        job("验证节点连接") {
+        job(L10n.t("diagnostics.job.verifyNode")) {
             try await item.checkListener()
             let result = await item.api.measure(node, target: self.probeTarget)
             guard generation == self.testGeneration, item.process === self.launch?.process,
                 adapter.sameNetwork(.current())
-            else { throw Problem("网络或配置已变化，请重新验证。") }
+            else { throw Problem(L10n.t("activation.error.nodeVerifyChanged")) }
             self.record(result, for: node)
             self.nodeResult = (node, try result.get(), adapter)
         }
@@ -81,20 +82,20 @@ struct DiagnosisPanel: View {
     var body: some View {
         Panel {
             VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("节点诊断", "point.3.connected.trianglepath.dotted") {
+                SectionTitle(L10n.t("diagnostics.title"), "point.3.connected.trianglepath.dotted") {
                     if let host = client.dnsFailureHost {
-                        Text("节点解析失败 · " + host).lineLimit(1).foregroundStyle(.orange)
+                        Text(L10n.t("diagnostics.dnsFailedHost", host)).lineLimit(1).foregroundStyle(.orange)
                     }
                 }
                 HStack {
-                    TextField("测速地址", text: $url).textFieldStyle(.roundedBorder)
-                    Stepper("超时 \(seconds) 秒", value: $seconds, in: 1...30).fixedSize()
-                    Button("保存") {
+                    TextField(L10n.t("diagnostics.testURL"), text: $url).textFieldStyle(.roundedBorder)
+                    Stepper(L10n.t("count.timeoutSeconds", seconds), value: $seconds, in: 1...30).fixedSize()
+                    Button(L10n.t("common.save")) {
                         do { client.setTarget(try ProbeTarget(url, seconds: seconds)) } catch {
                             client.report(error)
                         }
                     }
-                    Button("重置") {
+                    Button(L10n.t("common.reset")) {
                         client.setTarget(.standard)
                         url = client.probeTarget.url.absoluteString
                         seconds = 5
@@ -111,7 +112,7 @@ struct DiagnosisPanel: View {
                     let isIP = client.offline?.usesIPAddress(node) == true
                     HStack {
                         Picker(
-                            "验证节点",
+                            L10n.t("diagnostics.verifyNode"),
                             selection: Binding(
                                 get: { node },
                                 set: {
@@ -119,37 +120,40 @@ struct DiagnosisPanel: View {
                                     client.nodeResult = nil
                                 })
                         ) {
-                            if node.isEmpty { Text("未找到静态节点").tag("") }
+                            if node.isEmpty { Text(L10n.t("diagnostics.noStaticNode")).tag("") }
                             ForEach(names, id: \.self) { Text($0).tag($0) }
                         }
-                        Button("验证连接") { client.verifyDNS(node) }
+                        Button(L10n.t("diagnostics.verifyConnection")) { client.verifyDNS(node) }
                             .disabled(!client.running || node.isEmpty || client.busy)
                     }
-                    Text(isIP ? "节点直接使用 IP 地址。只检查当前内核连接，不调整 DNS。" : "使用当前内核和原有解析策略测速。节点可达不代表系统代理或 TUN 已验证。")
+                    Text(isIP ? L10n.t("diagnostics.ipNodeNote") : L10n.t("diagnostics.domainNodeNote"))
                         .font(.callout).foregroundStyle(.secondary)
                     if let fix = client.nodeResult {
                         HStack {
-                            Label("\(fix.node) · 当前内核测速 · \(fix.delay) ms", systemImage: "checkmark.seal.fill")
-                                .foregroundStyle(Ink.green)
+                            Label(
+                                L10n.t("diagnostics.nodeVerified", fix.node, fix.delay),
+                                systemImage: "checkmark.seal.fill"
+                            )
+                            .foregroundStyle(Ink.green)
                             Spacer()
-                            Button("查看配置") { client.activate(client.active) }
+                            Button(L10n.t("diagnostics.viewProfile")) { client.activate(client.active) }
                         }
                     }
                 }
                 Divider()
                 HStack {
-                    Text("内核维护").foregroundStyle(.secondary)
+                    Text(L10n.t("diagnostics.maintenance")).foregroundStyle(.secondary)
                     Spacer()
-                    Button("清理 DNS 缓存") { maintain(.dns) }
-                    Button("清理 Fake-IP 缓存") { maintain(.fakeIP) }
-                    Button("更新地理数据库…") { confirmGeo = true }
+                    Button(L10n.t("diagnostics.flushDNS")) { maintain(.dns) }
+                    Button(L10n.t("diagnostics.flushFakeIP")) { maintain(.fakeIP) }
+                    Button(L10n.t("diagnostics.updateGeoEllipsis")) { confirmGeo = true }
                 }.disabled(!client.running)
             }.disabled(client.busy)
         }.onAppear {
             url = client.probeTarget.url.absoluteString
             seconds = client.probeTarget.milliseconds / 1000
-        }.confirmationDialog("通过 Mihomo 下载并更新当前配置的地理数据库？", isPresented: $confirmGeo) {
-            Button("更新数据库") { maintain(.geo) }
+        }.confirmationDialog(L10n.t("diagnostics.updateGeoConfirm"), isPresented: $confirmGeo) {
+            Button(L10n.t("diagnostics.updateGeoButton")) { maintain(.geo) }
         }
     }
     private enum Maintenance { case dns, fakeIP, geo }
@@ -159,14 +163,14 @@ struct DiagnosisPanel: View {
         let done: String
         switch action {
         case .dns:
-            title = "清理 DNS 缓存"
-            done = "DNS 缓存已清理"
+            title = L10n.t("diagnostics.job.flushDNS")
+            done = L10n.t("diagnostics.toast.flushedDNS")
         case .fakeIP:
-            title = "清理 Fake-IP 缓存"
-            done = "Fake-IP 缓存已清理"
+            title = L10n.t("diagnostics.job.flushFakeIP")
+            done = L10n.t("diagnostics.toast.flushedFakeIP")
         case .geo:
-            title = "更新地理数据库"
-            done = "地理数据库已更新"
+            title = L10n.t("diagnostics.job.updateGeo")
+            done = L10n.t("diagnostics.toast.updatedGeo")
         }
         client.job(title) {
             switch action {
@@ -184,7 +188,10 @@ struct ProviderButton: View {
     let kind: Provider.Kind
     @LocalState private var show = false
     var body: some View {
-        Button(kind == .proxies ? "代理集合" : "规则集合", systemImage: "square.stack.3d.up") { show = true }
+        Button(
+            kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules"),
+            systemImage: "square.stack.3d.up"
+        ) { show = true }
             .sheet(isPresented: $show) { ProviderPanel(client: client, kind: kind) }
     }
 }
@@ -205,22 +212,24 @@ struct ProviderPanel: View {
             providerList
         }
         .padding(20)
-        .frame(width: 550, height: 390)
+        .frame(width: 560, height: 390)
         .task { await load(nil, false) }
-        .confirmationDialog("立即更新当前集合？", isPresented: dialogPresented, presenting: requested) { provider in
-            Button("立即更新") { run(provider, false) }
-            Button("稍后处理", role: .cancel) {}
+        .confirmationDialog(
+            L10n.t("providers.updateConfirmTitle"), isPresented: dialogPresented, presenting: requested
+        ) { provider in
+            Button(L10n.t("providers.updateConfirmAction")) { run(provider, false) }
+            Button(L10n.t("common.later"), role: .cancel) {}
         } message: { _ in
-            Text("内核会重新下载远端内容，可能改变节点或分流。配置恢复点不包含远端内容，更新后请复核出口。")
+            Text(L10n.t("providers.updateConfirmMessage"))
         }
     }
 
     private var header: some View {
         HStack {
-            Text(kind == .proxies ? "代理集合" : "规则集合").font(.title2.bold())
+            Text(kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules")).font(.title2.bold())
             if loading { ProgressView().controlSize(.small) }
             Spacer()
-            Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.t("common.done")) { dismiss() }.keyboardShortcut(.cancelAction)
         }
     }
 
@@ -232,30 +241,33 @@ struct ProviderPanel: View {
         .overlay {
             if list.isEmpty && !loading && errorText.isEmpty {
                 ContentUnavailableView(
-                    "配置未声明独立集合", systemImage: "square.stack.3d.up", description: Text("整份订阅请在「配置文件」中更新。"))
+                    L10n.t("providers.emptyTitle"), systemImage: "square.stack.3d.up",
+                    description: Text(L10n.t("providers.emptyDescription")))
             }
         }
     }
 
     private func providerRow(_ provider: Provider) -> some View {
         let count = provider.proxies?.count ?? provider.ruleCount ?? 0
-        let vehicle = provider.vehicleType ?? "订阅"
+        let vehicle = provider.vehicleType ?? L10n.t("providers.vehicleFallback")
         let healthy = provider.proxies.map { items in
-            " · 健康 \(items.filter { $0.alive == true }.count)"
+            L10n.t("providers.healthyCount", items.filter { $0.alive == true }.count)
         } ?? ""
-        let subtitle = "\(count) 项 · \(vehicle)\(healthy)"
+        let subtitle = "\(L10n.t("count.items", count)) · \(vehicle)\(healthy)"
         return HStack {
             VStack(alignment: .leading, spacing: 5) {
                 Text(provider.name).fontWeight(.medium)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if kind == .proxies { Button("健康检查") { run(provider, true) } }
-            Button("更新…") { requested = provider }
+            if kind == .proxies { Button(L10n.t("providers.healthCheck")) { run(provider, true) } }
+            Button(L10n.t("providers.updateEllipsis")) { requested = provider }
         }.buttonStyle(.bordered).padding(.vertical, 5)
     }
     func run(_ provider: Provider, _ health: Bool) {
-        client.job(health ? "检查集合" : "更新集合") { await load(provider, health) }
+        client.job(health ? L10n.t("providers.job.healthCheck") : L10n.t("providers.job.update")) {
+            await load(provider, health)
+        }
     }
     func load(_ provider: Provider?, _ health: Bool) async {
         guard let item = client.launch else { return }

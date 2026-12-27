@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -11,7 +12,7 @@ struct Subscription: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("添加订阅", systemImage: "link").font(.title2.bold())
+            Label(L10n.t("subscription.title"), systemImage: "link").font(.title2.bold())
             HStack(spacing: 8) {
                 if reveal {
                     TextField("https://…", text: $input).textFieldStyle(.roundedBorder)
@@ -22,15 +23,16 @@ struct Subscription: View {
                     reveal.toggle()
                 } label: {
                     Image(systemName: reveal ? "eye.slash" : "eye")
-                }.buttonStyle(.borderless).help(reveal ? "隐藏订阅地址" : "显示订阅地址")
-                    .accessibilityLabel(reveal ? "隐藏订阅地址" : "显示订阅地址")
+                }.buttonStyle(.borderless)
+                    .help(reveal ? L10n.t("subscription.hideURL") : L10n.t("subscription.showURL"))
+                    .accessibilityLabel(reveal ? L10n.t("subscription.hideURL") : L10n.t("subscription.showURL"))
             }
-            Text("请使用可信的 HTTPS 链接，内容应为 Mihomo YAML。地址和配置会加密保存，密钥存于登录钥匙串。")
+            Text(L10n.t("subscription.note"))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("添加") {
+                Button(L10n.t("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("subscription.add")) {
                     if let url {
                         dismiss()
                         client.subscribe(url)
@@ -38,7 +40,7 @@ struct Subscription: View {
                 }.keyboardShortcut(.defaultAction).disabled(
                     url?.scheme?.lowercased() != "https" || url?.host == nil)
             }
-        }.padding(24).frame(width: 435)
+        }.padding(24).frame(width: 445)
     }
 }
 
@@ -68,32 +70,34 @@ struct Nodes: View {
             }
             VStack(spacing: 0) {
                 HStack {
-                    Picker("分组", selection: $groupFilter) {
-                        Text("全部策略组").tag("")
+                    Picker(L10n.t("proxies.filter.group"), selection: $groupFilter) {
+                        Text(L10n.t("proxies.filter.allGroups")).tag("")
                         ForEach(client.groups) { group in Text(group.name).tag(group.name) }
-                    }.labelsHidden().frame(maxWidth: 190)
+                    }.labelsHidden().frame(maxWidth: 200)
                     Spacer()
                     ProviderButton(client: client, kind: .proxies)
-                    Picker("顺序", selection: $byDelay) {
-                        Text("默认").tag(false)
-                        Text("延迟").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 115)
+                    Picker(L10n.t("proxies.sort.label"), selection: $byDelay) {
+                        Text(L10n.t("proxies.sort.default")).tag(false)
+                        Text(L10n.t("proxies.sort.latency")).tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 145)
                     if client.batch != nil {
-                        Button("取消测速 · \(client.testing.count)") { client.cancelBatch() }
+                        Button(L10n.t("proxies.cancelTest", client.testing.count)) { client.cancelBatch() }
                     } else {
-                        Button("批量测速", systemImage: "speedometer") {
+                        Button(L10n.t("proxies.testAll"), systemImage: "speedometer") {
                             client.benchmark(groups.flatMap(contents))
                         }.disabled(groups.isEmpty || client.busy)
-                            .help("通过筛选出的节点请求所选测速地址，最多同时测试 5 个节点")
+                            .help(L10n.t("proxies.testAllHelp"))
                     }
                 }.padding(.horizontal, 20).padding(.vertical, 13)
                 if client.dnsFailureHost != nil || !client.failures.isEmpty {
                     HStack {
                         Label(
-                            client.dnsFailureHost != nil ? "检测到代理服务器域名解析失败" : "部分节点测速失败",
+                            client.dnsFailureHost != nil
+                                ? L10n.t("proxies.warning.dnsFailed")
+                                : L10n.t("proxies.warning.someFailed"),
                             systemImage: "exclamationmark.triangle")
                         Spacer()
-                        Button("网络诊断") { client.page = .tools }
+                        Button(L10n.t("page.diagnostics")) { client.page = .tools }
                     }.foregroundStyle(.orange).padding(.horizontal, 20).padding(.bottom, 10)
                 }
                 Divider()
@@ -116,8 +120,8 @@ struct Nodes: View {
                                     .frame(width: 14)
                                     Text(group.name).font(.headline)
                                 }.buttonStyle(.plain)
-                                Text(group.type == "Selector" ? "手动" : group.type).foregroundStyle(.secondary).font(
-                                    .caption)
+                                Text(group.type == "Selector" ? L10n.t("proxies.group.manual") : group.type)
+                                    .foregroundStyle(.secondary).font(.caption)
                                 Text(String(names.count)).padding(.horizontal, 7).padding(.vertical, 2).background(
                                     .quaternary, in: Capsule())
                                 Spacer()
@@ -130,8 +134,8 @@ struct Nodes: View {
                                     Image(systemName: "speedometer")
                                 }.buttonStyle(.borderless)
                                     .disabled(client.batch != nil || client.busy || names.isEmpty)
-                                    .help("测试「\(group.name)」内节点延迟")
-                                    .accessibilityLabel("测试 \(group.name) 组延迟")
+                                    .help(L10n.t("proxies.group.testHelp", group.name))
+                                    .accessibilityLabel(L10n.t("proxies.group.testAccessibility", group.name))
                             }.padding(.top, 10)
                             if !collapsed.contains(group.name) {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 213), spacing: 10)], spacing: 10) {
@@ -145,7 +149,8 @@ struct Nodes: View {
                 }.overlay {
                     if groups.isEmpty {
                         if query.isEmpty {
-                            ContentUnavailableView("暂无策略组", systemImage: "point.3.connected.trianglepath.dotted")
+                            ContentUnavailableView(
+                                L10n.t("proxies.empty"), systemImage: "point.3.connected.trianglepath.dotted")
                         } else {
                             ContentUnavailableView.search(text: query)
                         }
@@ -213,12 +218,14 @@ struct NodeRow: View {
                             Text("\(delay) ms").font(.caption.monospacedDigit())
                         }.foregroundStyle(delay < 300 ? Ink.green : .orange)
                     } else if let failure = client.failures[name] {
-                        Label(failure.rawValue, systemImage: "exclamationmark.circle").font(.caption)
+                        Label(failure.title, systemImage: "exclamationmark.circle").font(.caption)
                             .foregroundStyle(.orange)
                     } else {
                         Image(systemName: "speedometer").font(.title3)
                     }
-                }.buttonStyle(.borderless).help("测试延迟").accessibilityLabel("测试 \(name) 延迟")
+                }.buttonStyle(.borderless)
+                    .help(L10n.t("overview.testLatency"))
+                    .accessibilityLabel(L10n.t("proxies.node.testAccessibility", name))
             }
         }.padding(14)
             .background(
@@ -234,12 +241,16 @@ struct NodeRow: View {
                 if proxy?.all == nil && !client.builtIn,
                     let config = client.offline, config.servers[name]?.isEmpty == false
                 {
-                    Button(config.usesIPAddress(name) ? "验证节点连接…" : "验证节点解析与连接…") {
+                    Button(
+                        config.usesIPAddress(name)
+                            ? L10n.t("proxies.node.verifyConnection")
+                            : L10n.t("proxies.node.verifyDNSConnection")
+                    ) {
                         client.page = .tools
                         client.verifyDNS(name)
                     }
                 }
-                Button("复制名称") { client.copy(name) }
+                Button(L10n.t("proxies.node.copyName")) { client.copy(name) }
             }
     }
 }
@@ -247,52 +258,59 @@ struct NodeRow: View {
 struct Logs: View {
     let client: Client
     private var query: String { client.filter }
-    @LocalState private var level = "全部"
+    @LocalState private var level: LogEntry.Level?
     @LocalState private var frozen: [LogEntry]?
     var body: some View {
         let rows = (frozen ?? client.logs).reversed().filter {
-            (level == "全部" || level == $0.level)
+            (level == nil || level == $0.kind)
                 && (query.isEmpty || $0.text.localizedCaseInsensitiveContains(query))
         }
         VStack(spacing: 0) {
             HStack {
-                Picker("级别", selection: $level) {
-                    ForEach(["全部", "调试", "信息", "警告", "错误"], id: \.self) { Text($0).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 280)
+                Picker(L10n.t("logs.filter.level"), selection: $level) {
+                    Text(L10n.t("common.all")).tag(LogEntry.Level?.none)
+                    ForEach(LogEntry.Level.allCases, id: \.self) { item in
+                        Text(item.title).tag(LogEntry.Level?.some(item))
+                    }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 310)
                 if client.running {
                     Picker(
-                        "内核级别",
+                        L10n.t("logs.coreLevel.label"),
                         selection: Binding(
                             get: { client.logLevel },
                             set: { client.setLogLevel($0) })
                     ) {
-                        ForEach(LogLevel.allCases, id: \.self) { Text("内核: \($0.title)").tag($0) }
-                    }.labelsHidden().frame(width: 112).disabled(client.busy)
-                        .help("动态调整当前运行中 Mihomo 的日志级别")
+                        ForEach(LogLevel.allCases, id: \.self) {
+                            Text(L10n.t("logs.coreLevel.prefix", $0.title)).tag($0)
+                        }
+                    }.labelsHidden().frame(width: 132).disabled(client.busy)
+                        .help(L10n.t("logs.coreLevel.help"))
                 }
                 Spacer()
-                Text("\(rows.count) 条").foregroundStyle(.secondary)
-                Button(frozen == nil ? "暂停" : "继续") { frozen = frozen == nil ? client.logs : nil }
-                Button("导出…") { export(rows) }.disabled(rows.isEmpty)
+                Text(L10n.t("count.logs", rows.count)).foregroundStyle(.secondary)
+                Button(frozen == nil ? L10n.t("common.pause") : L10n.t("common.resume")) {
+                    frozen = frozen == nil ? client.logs : nil
+                }
+                Button(L10n.t("common.exportEllipsis")) { export(rows) }.disabled(rows.isEmpty)
                 Button {
                     frozen = nil
                     client.logs = []
                 } label: {
                     Image(systemName: "trash")
-                }.help("清空日志").accessibilityLabel("清空日志")
+                }.help(L10n.t("logs.clearHelp")).accessibilityLabel(L10n.t("logs.clearHelp"))
             }.padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             List(rows) { entry in
                 HStack(alignment: .top, spacing: 10) {
-                    Text(entry.date.formatted(date: .omitted, time: .standard)).foregroundStyle(.secondary)
+                    Text(L10n.date(entry.date, date: .omitted, time: .standard)).foregroundStyle(.secondary)
                     Text(entry.level).foregroundStyle(
-                        entry.level == "错误"
-                            ? .red : entry.level == "警告" ? .orange : entry.level == "调试" ? .secondary : .blue)
+                        entry.kind == .error
+                            ? .red : entry.kind == .warning ? .orange : entry.kind == .debug ? .secondary : .blue)
                     Text(entry.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.font(.system(.callout, design: .monospaced)).padding(.vertical, 4)
-                    .contextMenu { Button("复制") { client.copy(entry.text) } }
+                    .contextMenu { Button(L10n.t("common.copy")) { client.copy(entry.text) } }
             }.scrollContentBackground(.hidden).overlay {
-                if rows.isEmpty { ContentUnavailableView("暂无日志", systemImage: "terminal") }
+                if rows.isEmpty { ContentUnavailableView(L10n.t("logs.empty"), systemImage: "terminal") }
             }
         }
     }
@@ -303,11 +321,11 @@ struct Logs: View {
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let content = rows.reversed().map { entry in
-            "[\(entry.date.formatted(date: .numeric, time: .standard))] [\(entry.level)] \(entry.text)"
+            "[\(L10n.date(entry.date, date: .numeric, time: .standard))] [\(entry.level)] \(entry.text)"
         }.joined(separator: "\n")
         do {
             try content.write(to: url, atomically: true, encoding: .utf8)
-            client.toast("已导出 \(rows.count) 条日志")
+            client.toast(L10n.t("count.exportedLogs", rows.count))
         } catch { client.report(error) }
     }
 }

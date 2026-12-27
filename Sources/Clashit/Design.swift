@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 // Use the property wrapper on CLT SDKs that don't ship the SwiftUI.State macro.
@@ -37,9 +38,31 @@ enum Ink {
     @MainActor static var up: Color { Theme.shared.accent == .jade ? pair(0x315ec9, 0x85baff) : cyan }
 }
 enum Appearance: String, CaseIterable {
-    case system = "跟随系统"
-    case light = "浅色"
-    case dark = "深色"
+    case system
+    case light
+    case dark
+
+    var title: String {
+        switch self {
+        case .system: L10n.t("appearance.system")
+        case .light: L10n.t("appearance.light")
+        case .dark: L10n.t("appearance.dark")
+        }
+    }
+
+    init?(persisted raw: String) {
+        if let direct = Self(rawValue: raw) {
+            self = direct
+            return
+        }
+        switch raw {
+        case "跟随系统": self = .system
+        case "浅色": self = .light
+        case "深色": self = .dark
+        default: return nil
+        }
+    }
+
     var scheme: ColorScheme? {
         switch self {
         case .light: .light
@@ -147,22 +170,25 @@ struct PowerButton: View {
     let client: Client
     var body: some View {
         Button(action: client.toggle) {
-            Label(client.running ? "停止" : "启动", systemImage: "power")
+            Label(client.running ? L10n.t("command.stop") : L10n.t("command.start"), systemImage: "power")
                 .labelStyle(.titleAndIcon).fontWeight(.semibold).padding(.horizontal, 4)
         }
         .buttonStyle(.borderedProminent).tint(client.running ? Color.secondary : Ink.blue)
         .disabled(client.busy || !client.canSave)
-        .help(client.running ? "停止内核 ⌘R" : "启动内核 ⌘R")
+        .help(client.running ? L10n.t("command.stopCoreShortcutHelp") : L10n.t("command.startCoreShortcutHelp"))
     }
 }
 
 struct ProxySwitch: View {
     let client: Client
     var body: some View {
-        Toggle("系统代理", isOn: Binding(get: { client.proxyEnabled }, set: { _ in client.toggleProxy() }))
-            .toggleStyle(.switch).controlSize(.small)
-            .disabled(client.tunnel.active || client.busy || (!client.running && !client.proxyEnabled))
-            .help(client.running ? "修改当前网络的 HTTP、HTTPS 和 SOCKS 设置" : "请先启动内核")
+        Toggle(
+            L10n.t("menubar.systemProxy"),
+            isOn: Binding(get: { client.proxyEnabled }, set: { _ in client.toggleProxy() })
+        )
+        .toggleStyle(.switch).controlSize(.small)
+        .disabled(client.tunnel.active || client.busy || (!client.running && !client.proxyEnabled))
+        .help(client.running ? L10n.t("menubar.systemProxyHelp") : L10n.t("menubar.systemProxyDisabledHelp"))
     }
 }
 
@@ -170,13 +196,13 @@ struct AddMenu: View {
     let client: Client
     var body: some View {
         Menu {
-            Button("添加订阅…", systemImage: "link") { client.showSubscription = true }
-            Button("导入 YAML…", systemImage: "folder") { client.chooseFile() }
-            Button("新建配置…", systemImage: "square.and.pencil") {
-                client.composer = Profile(name: "新配置", yaml: Profile.example)
+            Button(L10n.t("addMenu.subscription"), systemImage: "link") { client.showSubscription = true }
+            Button(L10n.t("addMenu.importYAML"), systemImage: "folder") { client.chooseFile() }
+            Button(L10n.t("addMenu.newProfile"), systemImage: "square.and.pencil") {
+                client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
             }
         } label: {
-            Label("添加配置", systemImage: "plus").labelStyle(.titleAndIcon)
+            Label(L10n.t("addMenu.label"), systemImage: "plus").labelStyle(.titleAndIcon)
         }
         .disabled(client.busy || !client.canSave).fixedSize()
     }

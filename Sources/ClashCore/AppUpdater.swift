@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Foundation
 import ProcessSupport
@@ -166,17 +167,17 @@ public struct AppUpdater: Sendable {
         guard let repo = Self.validatedRepository(repository),
             let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")
         else {
-            throw Problem("发布仓库格式无效，请使用 owner/repo。")
+            throw Problem(L10n.t("error.appUpdater.invalidRepo"))
         }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Clashit", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request, delegate: RedirectGuard())
         guard let http = response as? HTTPURLResponse, RedirectGuard.allowed(http.url) else {
-            throw Problem("无法连接 GitHub Releases。")
+            throw Problem(L10n.t("error.appUpdater.unreachable"))
         }
         if http.statusCode == 404 {
-            throw Problem("尚未找到已发布的正式版本。")
+            throw Problem(L10n.t("error.appUpdater.noRelease"))
         }
         if http.statusCode == 403 || http.statusCode == 429 {
             let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init)
@@ -184,12 +185,13 @@ public struct AppUpdater: Sendable {
             let now = Date()
             let retry = delay.map { now.addingTimeInterval($0) } ?? reset.map { Date(timeIntervalSince1970: $0) }
             if let retry, retry > now, retry.timeIntervalSince(now) <= 86400 {
-                throw Problem("GitHub 请求频率受限，请在 \(retry.formatted(date: .omitted, time: .standard)) 后重试。")
+                throw Problem(
+                    L10n.t("error.kernelUpdater.rateLimitedAt", L10n.date(retry, date: .omitted, time: .standard)))
             }
-            throw Problem("GitHub 接口请求频率受限，请稍后再试。")
+            throw Problem(L10n.t("error.kernelUpdater.rateLimited"))
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw Problem("检查应用更新失败（HTTP \(http.statusCode)）。")
+            throw Problem(L10n.t("error.appUpdater.httpStatus", http.statusCode))
         }
         return try Self.parseRelease(data, repository: repo, arch: Self.arch)
     }
@@ -214,14 +216,14 @@ public struct AppUpdater: Sendable {
         guard payload.draft != true, payload.prerelease != true,
             let version = AppVersion(payload.tag_name)
         else {
-            throw Problem("最新记录不是正式版发布。")
+            throw Problem(L10n.t("error.appUpdater.notStable"))
         }
         guard let page = URL(string: payload.html_url),
             page.scheme?.lowercased() == "https",
             page.host?.lowercased() == "github.com",
             page.path.lowercased().hasPrefix("/" + repository.lowercased() + "/releases")
         else {
-            throw Problem("发布页链接校验未通过。")
+            throw Problem(L10n.t("error.appUpdater.invalidPageURL"))
         }
         let assets = payload.assets ?? []
         let expectedSuffix = "-\(arch).zip"
@@ -251,11 +253,11 @@ public struct AppUpdater: Sendable {
 
     public func resolveDigest(for release: AppRelease) async throws -> String {
         guard let asset = release.asset else {
-            throw Problem("该发布未提供适用于 \(Self.arch) 的安装包。")
+            throw Problem(L10n.t("error.appUpdater.noArchPackage", Self.arch))
         }
         if let digest = asset.digest { return digest }
         guard let checksumsURL = release.checksumsURL else {
-            throw Problem("该发布缺少 SHA-256 校验文件，已拒绝自动安装。")
+            throw Problem(L10n.t("error.appUpdater.missingChecksums"))
         }
         var request = URLRequest(url: checksumsURL, timeoutInterval: 20)
         request.setValue("Clashit", forHTTPHeaderField: "User-Agent")
@@ -263,10 +265,10 @@ public struct AppUpdater: Sendable {
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
             RedirectGuard.allowed(http.url), data.count <= Self.maxChecksumSize
         else {
-            throw Problem("无法获取 SHA-256 校验文件。")
+            throw Problem(L10n.t("error.appUpdater.checksumDownloadFailed"))
         }
         guard let hash = Self.parseChecksums(data)[asset.name] else {
-            throw Problem("校验文件中未找到 \(asset.name) 的摘要记录。")
+            throw Problem(L10n.t("error.appUpdater.checksumMissingEntry", asset.name))
         }
         return hash
     }
@@ -278,7 +280,7 @@ public struct AppUpdater: Sendable {
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> StagedAppUpdate {
         guard let asset = release.asset else {
-            throw Problem("该发布未提供适用于 \(Self.arch) 的安装包，请前往发布页查看。")
+            throw Problem(L10n.t("error.appUpdater.noArchSeePage", Self.arch))
         }
         let expectedHash = try await resolveDigest(for: release)
         try Engine.directory(stagingRoot)
@@ -318,16 +320,16 @@ public struct AppUpdater: Sendable {
         guard let http = response as? HTTPURLResponse, RedirectGuard.allowed(http.url),
             (200..<300).contains(http.statusCode)
         else {
-            throw Problem("安装包下载失败或来源不受信任。")
+            throw Problem(L10n.t("error.appUpdater.downloadUntrusted"))
         }
         let declared = http.expectedContentLength > 0 ? Int(http.expectedContentLength) : expectedSize
         guard declared <= Self.maxArchiveSize else {
-            throw Problem("安装包超出大小限制（256 MB）。")
+            throw Problem(L10n.t("error.appUpdater.archiveTooLargeLimit"))
         }
         guard FileManager.default.createFile(
             atPath: destination.path, contents: nil, attributes: [.posixPermissions: 0o600])
         else {
-            throw Problem("无法创建临时下载文件。")
+            throw Problem(L10n.t("error.appUpdater.tempFileFailed"))
         }
         let handle = try FileHandle(forWritingTo: destination)
         defer { try? handle.close() }
@@ -343,10 +345,12 @@ public struct AppUpdater: Sendable {
         for try await byte in stream {
             chunk.append(byte)
             total += 1
-            guard total <= Self.maxArchiveSize else { throw Problem("安装包超出大小限制。") }
+            guard total <= Self.maxArchiveSize else { throw Problem(L10n.t("error.appUpdater.archiveTooLarge")) }
             if chunk.count >= 65_536 {
                 try Task.checkCancellation()
-                guard ContinuousClock.now < deadline else { throw Problem("下载安装包超时，请重试。") }
+                guard ContinuousClock.now < deadline else {
+                    throw Problem(L10n.t("error.appUpdater.downloadTimeout"))
+                }
                 hasher.update(data: chunk)
                 try handle.write(contentsOf: chunk)
                 chunk.removeAll(keepingCapacity: true)
@@ -365,7 +369,7 @@ public struct AppUpdater: Sendable {
 
         let actualHash = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         guard actualHash == expectedSHA256 else {
-            throw Problem("安装包 SHA-256 校验不匹配，已丢弃文件。")
+            throw Problem(L10n.t("error.appUpdater.shaMismatch"))
         }
     }
 
@@ -376,7 +380,7 @@ public struct AppUpdater: Sendable {
         task.standardInput = FileHandle.nullDevice
         let result = try await ChildProcess(task).runCapturing(timeout: 60, maxBytes: 8192)
         guard result.ok else {
-            throw Problem("无法解压更新包，请检查磁盘空间后重试。")
+            throw Problem(L10n.t("error.appUpdater.extractFailed"))
         }
     }
 
@@ -405,7 +409,7 @@ public struct AppUpdater: Sendable {
             let values = try? appURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
             values.isDirectory == true, values.isSymbolicLink == false
         else {
-            throw Problem("更新包内未找到有效的 Clashit.app。")
+            throw Problem(L10n.t("error.appUpdater.invalidAppBundle"))
         }
         let infoURL = appURL.appendingPathComponent("Contents/Info.plist")
         guard let infoData = try? Data(contentsOf: infoURL),
@@ -415,21 +419,21 @@ public struct AppUpdater: Sendable {
             let shortVersion = plist["CFBundleShortVersionString"] as? String,
             AppVersion(shortVersion) == expectedVersion
         else {
-            throw Problem("更新包的应用标识或版本号与发布信息不符。")
+            throw Problem(L10n.t("error.appUpdater.metadataMismatch"))
         }
 
         for binary in ["Clashit", "ClashitTunnel", "mihomo"] {
             let binURL = appURL.appendingPathComponent("Contents/MacOS/\(binary)")
             guard fm.isExecutableFile(atPath: binURL.path) else {
-                throw Problem("更新包缺少必要组件 \(binary)。")
+                throw Problem(L10n.t("error.appUpdater.missingComponent", binary))
             }
             let lipo = Process()
             lipo.executableURL = URL(fileURLWithPath: "/usr/bin/lipo")
-            lipo.arguments = ["-verify_arch", expectedArch, binURL.path]
+            lipo.arguments = [binURL.path, "-verify_arch", expectedArch]
             lipo.standardInput = FileHandle.nullDevice
             let check = try await ChildProcess(lipo).runCapturing(timeout: 10, maxBytes: 4096)
             guard check.ok else {
-                throw Problem("更新包组件 \(binary) 不支持当前 CPU 架构（\(expectedArch)）。")
+                throw Problem(L10n.t("error.appUpdater.archMismatch", binary, expectedArch))
             }
         }
 
@@ -439,12 +443,12 @@ public struct AppUpdater: Sendable {
         sign.standardInput = FileHandle.nullDevice
         let signResult = try await ChildProcess(sign).runCapturing(timeout: 20, maxBytes: 4096)
         guard signResult.ok else {
-            throw Problem("更新包代码签名校验未通过，已拒绝安装。")
+            throw Problem(L10n.t("error.appUpdater.signatureFailed"))
         }
 
         let stagedTeamID = teamIdentifier(of: appURL)
         if let expectedTeamID, stagedTeamID != expectedTeamID {
-            throw Problem("更新包的开发者签名团队（Team ID）与当前应用不一致，已拒绝安装。")
+            throw Problem(L10n.t("error.appUpdater.teamIDMismatch"))
         }
         return stagedTeamID
     }

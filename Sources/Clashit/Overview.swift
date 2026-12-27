@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 struct Overview: View {
@@ -28,11 +29,13 @@ struct Destination: View {
     var outlet: Outlet { client.outlet }
     var status: String {
         if let operation = client.operation { return operation }
-        if client.tunnel.active { return "TUN 已接管" }
-        if client.proxyEnabled { return client.running ? "系统代理已连接" : "请恢复系统代理" }
-        return client.running ? "内核运行中 · 系统代理关闭" : "内核已停止"
+        if client.tunnel.active { return L10n.t("overview.status.tunActive") }
+        if client.proxyEnabled {
+            return client.running ? L10n.t("overview.status.proxyConnected") : L10n.t("state.restoreProxy")
+        }
+        return client.running ? L10n.t("overview.status.coreOnly") : L10n.t("overview.status.stopped")
     }
-    var title: String { client.running ? outlet.name : client.active.name }
+    var title: String { client.running ? outlet.name : client.active.displayName }
     var latency: Int? {
         client.delays[outlet.destination]
     }
@@ -70,24 +73,24 @@ struct Destination: View {
                             Divider()
                         }
                         if !client.profiles.isEmpty {
-                            Section("配置文件") {
+                            Section(L10n.t("page.profiles")) {
                                 ForEach(client.profiles) { profile in
                                     Button {
                                         client.activate(profile)
                                     } label: {
                                         if profile.id == client.active.id {
-                                            Label(profile.name, systemImage: "checkmark")
+                                            Label(profile.displayName, systemImage: "checkmark")
                                         } else {
-                                            Text(profile.name)
+                                            Text(profile.displayName)
                                         }
                                     }
                                 }
                             }
                         }
-                        if client.running { Button("管理策略组…") { client.page = .nodes } }
-                        Button("管理配置…") { client.page = .profiles }
-                        Button("添加订阅…") { client.showSubscription = true }
-                        Button("导入 YAML…") { client.chooseFile() }
+                        if client.running { Button(L10n.t("menubar.manageProxies")) { client.page = .nodes } }
+                        Button(L10n.t("menubar.manageProfiles")) { client.page = .profiles }
+                        Button(L10n.t("addMenu.subscription")) { client.showSubscription = true }
+                        Button(L10n.t("addMenu.importYAML")) { client.chooseFile() }
                     } label: {
                         HStack(spacing: 10) {
                             Text(title).font(.system(size: 37, weight: .semibold))
@@ -100,7 +103,9 @@ struct Destination: View {
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                     .frame(maxWidth: geometry.size.width * 0.52, alignment: .leading)
                     .disabled(client.busy).help(
-                        client.running ? "默认出口 · " + outlet.route.joined(separator: " → ") : "切换或导入配置"
+                        client.running
+                            ? L10n.t("overview.defaultOutletHelp", outlet.route.joined(separator: " → "))
+                            : L10n.t("overview.switchOrImportHelp")
                     )
                     .accessibilityLabel(title)
                 }
@@ -112,20 +117,20 @@ struct Destination: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "cellularbars").foregroundStyle(Ink.green)
                                 if client.testing.contains(outlet.destination) {
-                                    Text("测速中")
+                                    Text(L10n.t("overview.testing"))
                                 } else if let latency {
                                     Text("\(latency) ms")
                                 } else if let failure = client.failures[outlet.destination] {
-                                    Text(failure.rawValue).foregroundStyle(.orange)
+                                    Text(failure.title).foregroundStyle(.orange)
                                 } else {
-                                    Text("测试延迟")
+                                    Text(L10n.t("overview.testLatency"))
                                 }
                             }
                         }.buttonStyle(.plain).disabled(outlet.destination.hasPrefix("REJECT"))
                     } else {
                         Image(systemName: client.network.adapter.label.contains("Wi-Fi") ? "wifi" : "network")
-                        Text(client.network.adapter.name.isEmpty ? "离线" : client.network.adapter.label)
-                            .lineLimit(1).frame(maxWidth: 110, alignment: .leading)
+                        Text(client.network.adapter.name.isEmpty ? L10n.t("common.offline") : client.network.adapter.displayLabel)
+                            .lineLimit(1).frame(maxWidth: 140, alignment: .leading)
                     }
                     Divider().frame(height: 11).padding(.horizontal, 3)
                     if let start = client.started {
@@ -136,7 +141,7 @@ struct Destination: View {
                             client.copy("127.0.0.1:\(client.port)")
                         } label: {
                             Text("127.0.0.1:\(String(client.port))").monospacedDigit()
-                        }.buttonStyle(.plain).help("复制 HTTP / SOCKS5 地址")
+                        }.buttonStyle(.plain).help(L10n.t("overview.copyProxyAddressHelp"))
                     }
                 }.font(.system(size: 12)).foregroundStyle(Ink.sub)
             }
@@ -154,15 +159,15 @@ private struct TrafficPanel: View {
         let reading = network.selected.points.last
         VStack(spacing: 14) {
             HStack(alignment: .top, spacing: 16) {
-                speed("下载", true, reading?.down)
-                speed("上传", false, reading?.up)
+                speed(L10n.t("overview.download"), true, reading?.down)
+                speed(L10n.t("overview.upload"), false, reading?.up)
                 Button {
                     client.connectionQuery = ""
                     client.includeRecent = false
                     client.page = .connections
                 } label: {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("活跃连接").font(.system(size: 12)).foregroundStyle(Ink.sub)
+                        Text(L10n.t("overview.activeConnections")).font(.system(size: 12)).foregroundStyle(Ink.sub)
                         Text(String(client.ledger.live.count)).font(.system(size: 28, weight: .medium))
                             .monospacedDigit()
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -174,7 +179,8 @@ private struct TrafficPanel: View {
                             Button {
                                 network.seconds = minutes * 60
                             } label: {
-                                Text("\(minutes) 分钟").font(.system(size: 12, weight: active ? .medium : .regular))
+                                Text(L10n.t("count.minutes", minutes))
+                                    .font(.system(size: 12, weight: active ? .medium : .regular))
                                     .padding(.horizontal, 8).padding(.vertical, 4)
                                     .foregroundStyle(active ? Ink.active : Ink.quiet)
                                     .background(
@@ -184,11 +190,11 @@ private struct TrafficPanel: View {
                         }
                     }
                     Menu {
-                        Button("本机网络") { network.showCore = false }
-                        Button("代理流量") { network.showCore = true }.disabled(!client.running)
+                        Button(L10n.t("menubar.localNetwork")) { network.showCore = false }
+                        Button(L10n.t("menubar.proxyTraffic")) { network.showCore = true }.disabled(!client.running)
                     } label: {
                         HStack(spacing: 5) {
-                            Text(network.showCore ? "代理流量" : "本机网络")
+                            Text(network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
                             Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
                                 .accessibilityHidden(true)
                         }.foregroundStyle(Ink.quiet).font(.system(size: 11))
@@ -215,7 +221,7 @@ private struct TrafficPanel: View {
                 }
             }.lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
-            .help("本次监测累计" + name + " " + bytes(total))
+            .help(L10n.t("overview.sessionTotalHelp", name, bytes(total)))
     }
 }
 
@@ -225,37 +231,41 @@ private struct ActivityPanel: View {
         let apps = client.ledger.activeApps
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                Text(apps.isEmpty ? "网络环境" : "活跃应用").font(.system(size: 14, weight: .semibold))
+                Text(apps.isEmpty ? L10n.t("overview.networkEnvironment") : L10n.t("overview.activeApps"))
+                    .font(.system(size: 14, weight: .semibold))
                 Spacer()
                 if let report = client.reportCard, apps.isEmpty && client.builtIn && client.probe == nil {
                     Button {
                         client.page = .tools
                     } label: {
-                        Label("校验通过", systemImage: "checkmark.seal").foregroundStyle(Ink.green)
-                    }.buttonStyle(.plain).help("已传输 " + bytes(report.bytes) + "，查看报告")
+                        Label(L10n.t("overview.loopbackVerified"), systemImage: "checkmark.seal")
+                            .foregroundStyle(Ink.green)
+                    }.buttonStyle(.plain).help(L10n.t("overview.loopbackVerifiedHelp", bytes(report.bytes)))
                 }
                 if apps.isEmpty && client.builtIn {
                     Button {
                         client.diagnose()
                     } label: {
-                        Label(client.probe != nil ? "验证中…" : "回环实测", systemImage: "waveform.path.ecg")
+                        Label(
+                            client.probe != nil ? L10n.t("overview.loopbackRunning") : L10n.t("overview.loopbackStart"),
+                            systemImage: "waveform.path.ecg")
                     }.buttonStyle(.plain).foregroundStyle(Ink.blue)
                         .disabled(client.probe != nil || client.busy)
-                        .help("启动本机直连内核，验证回环传输，不更改系统代理")
+                        .help(L10n.t("overview.loopbackHelp"))
                     Divider().frame(height: 12)
                 }
                 if apps.isEmpty {
                     Button {
                         client.page = .tools
                     } label: {
-                        more("网络诊断")
+                        more(L10n.t("page.diagnostics"))
                     }.buttonStyle(.plain)
                 } else {
                     Button {
                         client.usageDimension = .process
                         client.page = .usage
                     } label: {
-                        more("查看全部")
+                        more(L10n.t("overview.viewAll"))
                     }.buttonStyle(.plain)
                 }
             }.font(.system(size: 12)).frame(height: 32).padding(.bottom, 4)
@@ -293,7 +303,7 @@ private struct ActivityPanel: View {
         }.frame(height: 43).overlay(alignment: .top) { Rectangle().fill(Ink.line).frame(height: 0.5) }
     }
     private var addressLine: some View {
-        row("point.3.connected.trianglepath.dotted", "混合端口") {
+        row("point.3.connected.trianglepath.dotted", L10n.t("overview.mixedPort")) {
             Button {
                 client.copy("127.0.0.1:\(client.port)")
             } label: {
@@ -301,22 +311,22 @@ private struct ActivityPanel: View {
                     Text("127.0.0.1:\(String(client.port))")
                     Image(systemName: "doc.on.doc").font(.callout)
                 }
-            }.buttonStyle(.plain).help("复制代理地址")
+            }.buttonStyle(.plain).help(L10n.t("overview.copyAddressHelp"))
         }
     }
     @ViewBuilder private var environment: some View {
         let adapter = client.network.adapter
-        row("network", "本机网络") {
+        row("network", L10n.t("menubar.localNetwork")) {
             HStack(spacing: 16) {
                 Text(adapter.name)
-                Button(adapter.ip.isEmpty ? "未连接" : adapter.ip) { client.copy(adapter.ip) }
+                Button(adapter.ip.isEmpty ? L10n.t("common.disconnected") : adapter.ip) { client.copy(adapter.ip) }
                     .buttonStyle(.plain).disabled(adapter.ip.isEmpty)
             }
         }
         addressLine
-        row("doc.text", "配置文件") {
+        row("doc.text", L10n.t("page.profiles")) {
             HStack(spacing: 16) {
-                Button(client.active.name) { client.page = .profiles }.buttonStyle(.plain)
+                Button(client.active.displayName) { client.page = .profiles }.buttonStyle(.plain)
                 AddMenu(client: client).controlSize(.small).menuStyle(.borderlessButton)
             }
         }
@@ -336,10 +346,11 @@ private struct AppLine: View {
                 Image(systemName: "app.dashed").font(.title2).foregroundStyle(Ink.quiet).frame(
                     width: 26, height: 26)
             }
-            Text(activity.id).fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            let target = activity.policies.sorted().joined(separator: "、")
+            Text(TrafficLabel.localized(activity.id)).fontWeight(.medium).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            let target = L10n.listJoin(activity.policies.sorted())
             Label(
-                target == "DIRECT" ? "直连" : target,
+                target == "DIRECT" ? L10n.t("outlet.directShort") : target,
                 systemImage: target == "DIRECT" ? "arrow.right" : "arrow.turn.up.right"
             )
             .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Ink.sub).help(target)

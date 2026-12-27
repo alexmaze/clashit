@@ -1,5 +1,6 @@
 import AppKit
 import ClashCore
+import ClashL10n
 import Foundation
 import ServiceManagement
 
@@ -10,9 +11,9 @@ enum TakeoverMode: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .none: "仅内核代理"
-        case .proxy: "系统代理"
-        case .tun: "TUN 智能接管"
+        case .none: L10n.t("takeover.none")
+        case .proxy: L10n.t("takeover.proxy")
+        case .tun: L10n.t("takeover.tun")
         }
     }
 }
@@ -26,10 +27,10 @@ enum TakeoverMode: String, CaseIterable {
 
     var summary: String {
         switch status {
-        case .enabled: "已开启"
-        case .requiresApproval: "等待系统批准"
-        case .notRegistered, .notFound: "未开启"
-        @unknown default: "未知状态"
+        case .enabled: L10n.t("settings.startup.status.enabled")
+        case .requiresApproval: L10n.t("settings.startup.status.requiresApproval")
+        case .notRegistered, .notFound: L10n.t("settings.startup.status.notRegistered")
+        @unknown default: L10n.t("settings.startup.status.unknown")
         }
     }
 
@@ -86,9 +87,9 @@ enum TakeoverMode: String, CaseIterable {
         self.updater = updater
         stagingRoot = directory.appendingPathComponent("AppUpdates", isDirectory: true)
         let info = Bundle.main.infoDictionary ?? [:]
-        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.5.0"
+        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.6.0"
         currentVersionString = short
-        buildNumber = (info["CFBundleVersion"] as? String) ?? "11"
+        buildNumber = (info["CFBundleVersion"] as? String) ?? "12"
         currentVersion = AppVersion(short)
         let bundledRepo = (info["ClashitReleaseRepository"] as? String) ?? ""
         repository = AppUpdater.validatedRepository(bundledRepo) ?? AppUpdater.defaultRepository
@@ -140,11 +141,11 @@ enum TakeoverMode: String, CaseIterable {
                 if let current = currentVersion, release.version > current {
                     if staged?.release.version != release.version { discardStaged() }
                     available = release
-                    notice = "发现新版本 Clashit \(release.version)"
+                    notice = L10n.t("appUpdate.notice.found", release.version.description)
                 } else {
                     available = nil
                     discardStaged()
-                    if force { notice = "当前已是最新正式版（\(currentVersionString)）。" }
+                    if force { notice = L10n.t("appUpdate.notice.upToDate", currentVersionString) }
                 }
             } catch {
                 if !Task.isCancelled && force {
@@ -157,7 +158,7 @@ enum TakeoverMode: String, CaseIterable {
     func download(onReady: @escaping @MainActor () -> Void) {
         guard let release = available, !working else { return }
         guard release.asset != nil else {
-            notice = "当前发布未提供 \(AppUpdater.arch) 安装包，请前往发布页手动下载。"
+            notice = L10n.t("appUpdate.notice.noArchAsset", AppUpdater.arch)
             return
         }
         discardStaged()
@@ -184,10 +185,10 @@ enum TakeoverMode: String, CaseIterable {
                 try Task.checkCancellation()
                 guard let self else { return }
                 self.staged = result
-                self.notice = "Clashit \(release.version) 已通过 SHA-256 与签名校验。"
+                self.notice = L10n.t("appUpdate.notice.verified", release.version.description)
                 onReady()
             } catch {
-                self?.notice = Task.isCancelled ? "已取消下载应用更新。" : error.localizedDescription
+                self?.notice = Task.isCancelled ? L10n.t("appUpdate.notice.cancelled") : error.localizedDescription
             }
         }
     }
@@ -265,6 +266,41 @@ extension Client {
         }
     }
 
+    func markSettingsOpened(window: NSWindow? = nil) {
+        if let window { settingsWindow = window }
+        settingsVisible = true
+    }
+
+    func markSettingsClosed() {
+        settingsVisible = false
+        kernelChoice = false
+        appUpdate.confirmInstall = false
+    }
+
+    func bringSettingsToFront() {
+        guard NSApp != nil else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        guard let window = settingsWindow, window.isVisible || window.isMiniaturized else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func revealSettings(using openWindow: () -> Void) {
+        let wasAccessory = NSApp != nil && NSApp.activationPolicy() != .regular
+        ensureRegularActivationPolicy()
+        openWindow()
+        bringSettingsToFront()
+        DispatchQueue.main.async { [weak self] in
+            self?.bringSettingsToFront()
+        }
+        if wasAccessory {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(120)) { [weak self] in
+                guard let self, self.settingsVisible || self.settingsWindow?.isVisible == true else { return }
+                self.bringSettingsToFront()
+            }
+        }
+    }
+
     func downloadAppUpdate() {
         guard !busy else { return }
         appUpdate.download { [weak self] in
@@ -272,7 +308,8 @@ extension Client {
             if self.settingsVisible {
                 self.appUpdate.confirmInstall = true
             } else {
-                self.toast("Clashit \(self.appUpdate.staged?.release.version.description ?? "") 已校验就绪，请在设置中重启更新")
+                self.toast(
+                    L10n.t("appUpdate.toast.readyInSettings", self.appUpdate.staged?.release.version.description ?? ""))
             }
         }
     }
@@ -283,11 +320,11 @@ extension Client {
         guard AppUpdateState.canReplaceBundle(at: bundleURL) else {
             let revealTarget = copyVerifiedArchiveForManualInstall(staged) ?? staged.archiveURL
             NSWorkspace.shared.activateFileViewerSelecting([revealTarget])
-            appUpdate.notice = "当前运行目录不可直接替换，已在 Finder 中定位已校验安装包，请手动拖入「应用程序」。"
-            toast("已在 Finder 中显示已校验安装包")
+            appUpdate.notice = L10n.t("appUpdate.notice.manualInstall")
+            toast(L10n.t("appUpdate.toast.revealedInFinder"))
             return
         }
-        job("正在准备更新并重启") {
+        job(L10n.t("appUpdate.job.preparing")) {
             self.kernelTask?.cancel()
             try await self.stopAsync()
             AppUpdater.cleanupOldStaging(in: self.appUpdate.stagingRoot, keeping: staged.directory)
@@ -321,11 +358,11 @@ extension Client {
         guard canSave, !hasUnselectedProfiles, !proxy.hasBackup,
             library.trial == nil, library.warning == nil, kernel.state.trial == nil
         else {
-            append("level=warning msg=\"检测到上次存在未恢复状态或待审查配置，已跳过启动自动拉起。\"")
+            append("level=warning msg=\"\(L10n.t("client.autoStartSkippedLog"))\"")
             return
         }
         let target = lastTakeover
-        job("启动自动恢复") {
+        job(L10n.t("client.autoStartJob")) {
             try await self.startRequested()
             switch target {
             case .none:
@@ -338,7 +375,7 @@ extension Client {
                 if self.tunnel.status == .enabled {
                     try await self.startTunnel()
                 } else {
-                    self.append("level=warning msg=\"TUN 辅助服务未就绪，本次仅启动内核。\"")
+                    self.append("level=warning msg=\"\(L10n.t("client.autoStartTunNotReadyLog"))\"")
                 }
             }
         }

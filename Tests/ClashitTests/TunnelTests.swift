@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 import Testing
 import TunnelKit
@@ -43,7 +44,7 @@ import TunnelKit
     try client.preview([Profile(name: "Next", yaml: Profile.example)])
     #expect(client.delays.isEmpty)
     for _ in 0..<60 where client.offline == nil { try await Task.sleep(for: .milliseconds(30)) }
-    #expect(client.offline?.groups.first?.name == "默认策略")
+    #expect(client.offline?.groups.first?.name == "Default")
     for page in [Page.nodes, .rules, .usage, .connections] {
         client.page = page
         let view = NSHostingView(rootView: MainView(client: client))
@@ -56,9 +57,12 @@ import TunnelKit
     prefs.layoutSubtreeIfNeeded()
     #expect(prefs.fittingSize.width >= 520)
 
-    #expect(LogEntry("level=debug msg=\"probe\"").level == "调试")
-    #expect(LogEntry("level=warning msg=\"warn\"").level == "警告")
-    #expect(LogEntry("level=error msg=\"err\"").level == "错误")
+    #expect(LogEntry("level=debug msg=\"probe\"").kind == .debug)
+    #expect(LogEntry("level=warning msg=\"warn\"").kind == .warning)
+    #expect(LogEntry("level=error msg=\"err\"").kind == .error)
+    #expect(LogEntry("level=debug msg=\"probe\"").level == L10n.t("logLevel.debug"))
+    #expect(LogEntry("level=warning msg=\"warn\"").level == L10n.t("logLevel.warning"))
+    #expect(LogEntry("level=error msg=\"err\"").level == L10n.t("logLevel.error"))
 
     #expect(!AppUpdateState.canReplaceBundle(at: URL(fileURLWithPath: "/Volumes/Clashit/Clashit.app")))
     #expect(!AppUpdateState.canReplaceBundle(at: URL(fileURLWithPath: "/private/var/folders/AppTranslocation/abc/d/Clashit.app")))

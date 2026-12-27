@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Foundation
 import Security
@@ -85,19 +86,23 @@ public enum SubscriptionLoader {
     }
 
     public static func fetch(_ url: URL, replacing old: Profile? = nil) async throws -> Profile {
-        guard url.scheme?.lowercased() == "https", let host = url.host else { throw Problem("请输入 HTTPS 订阅地址。") }
+        guard url.scheme?.lowercased() == "https", let host = url.host else {
+            throw Problem(L10n.t("error.profile.httpsRequired"))
+        }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("Clash.Meta/1.19 Clashit", forHTTPHeaderField: "User-Agent")
         let session = URLSession(configuration: .ephemeral, delegate: RedirectGuard(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (stream, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.url?.scheme?.lowercased() == "https" else {
-            throw Problem("订阅下载失败，请确认地址及订阅状态。")
+            throw Problem(L10n.t("error.profile.downloadFailed"))
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw Problem("订阅服务器返回 HTTP \(http.statusCode)，未更新原文。")
+            throw Problem(L10n.t("error.profile.httpStatus", http.statusCode))
         }
-        guard response.expectedContentLength <= Configuration.maxSize else { throw Problem("订阅超过 8 MB。") }
+        guard response.expectedContentLength <= Configuration.maxSize else {
+            throw Problem(L10n.t("error.profile.subTooLarge"))
+        }
         var content = Data()
         if response.expectedContentLength > 0 {
             content.reserveCapacity(min(Int(response.expectedContentLength), Configuration.maxSize))
@@ -105,8 +110,8 @@ public enum SubscriptionLoader {
         let deadline = ContinuousClock.now + .seconds(60)
         for try await byte in stream {
             try Task.checkCancellation()
-            guard ContinuousClock.now < deadline else { throw Problem("订阅下载超时，未更新原文。") }
-            guard content.count < Configuration.maxSize else { throw Problem("订阅超过 8 MB。") }
+            guard ContinuousClock.now < deadline else { throw Problem(L10n.t("error.profile.subTimeout")) }
+            guard content.count < Configuration.maxSize else { throw Problem(L10n.t("error.profile.subTooLarge")) }
             content.append(byte)
         }
         let source = try validatedBody(content, mimeType: http.mimeType)
@@ -124,12 +129,14 @@ public enum SubscriptionLoader {
     // Some subscription servers serve YAML as text/html. Check the bounded
     // response itself. Never render markup, execute scripts, or extract embedded YAML.
     static func validatedBody(_ content: Data, mimeType: String?) throws -> String {
-        guard content.count <= Configuration.maxSize else { throw Problem("订阅超过 8 MB。") }
-        guard var source = String(data: content, encoding: .utf8) else { throw Problem("订阅内容不是 UTF-8 文本。") }
+        guard content.count <= Configuration.maxSize else { throw Problem(L10n.t("error.profile.subTooLarge")) }
+        guard var source = String(data: content, encoding: .utf8) else {
+            throw Problem(L10n.t("error.profile.notUTF8"))
+        }
         if source.hasPrefix("\u{FEFF}") { source.removeFirst() }
         do { try Configuration.checkSource(source) } catch {
             if mimeType?.lowercased() == "text/html" {
-                throw Problem("响应标为网页，正文未通过 Mihomo 配置检查。已保留原版本。")
+                throw Problem(L10n.t("error.profile.htmlResponse"))
             }
             throw error
         }
@@ -138,7 +145,7 @@ public enum SubscriptionLoader {
 
     public static func read(_ url: URL) throws -> String {
         guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= Configuration.maxSize
-        else { throw Problem("配置不能超过 8 MB。") }
+        else { throw Problem(L10n.t("error.profile.fileTooLarge")) }
         var text = try String(contentsOf: url, encoding: .utf8)
         if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
         return text
@@ -166,7 +173,7 @@ public struct ProfileStore {
         let list = try JSONDecoder().decode([Profile].self, from: Data(contentsOf: legacy))
         if !list.isEmpty {
             try save(list)
-            guard try load() == list else { throw Problem("加密迁移校验失败，旧文件已保留。") }
+            guard try load() == list else { throw Problem(L10n.t("error.profile.migrationVerifyFailed")) }
             try FileManager.default.removeItem(at: legacy)
         }
         return list
@@ -181,12 +188,14 @@ public struct ProfileStore {
         try Engine.directory(directory)
         let secret = try key(!fm.fileExists(atPath: vault.path))
         let data = try JSONEncoder().encode(profiles)
-        guard let sealed = try AES.GCM.seal(data, using: secret).combined else { throw Problem("无法加密配置。") }
+        guard let sealed = try AES.GCM.seal(data, using: secret).combined else {
+            throw Problem(L10n.t("error.profile.encryptFailed"))
+        }
         let temp = directory.appendingPathComponent(".profiles-" + UUID().uuidString)
         defer { try? fm.removeItem(at: temp) }
         guard fm.createFile(atPath: temp.path, contents: sealed, attributes: [.posixPermissions: 0o600]),
             rename(temp.path, vault.path) == 0
-        else { throw Problem("无法写入配置。") }
+        else { throw Problem(L10n.t("error.profile.writeFailed")) }
     }
     private var archive: URL { directory.appendingPathComponent("library.sealed") }
 
@@ -218,11 +227,13 @@ public struct ProfileStore {
         try Engine.directory(directory)
         let secret = try key(!fm.fileExists(atPath: archive.path) && !fm.fileExists(atPath: vault.path))
         let source = try JSONEncoder().encode(state)
-        guard let data = try AES.GCM.seal(source, using: secret).combined else { throw Problem("加密失败。") }
+        guard let data = try AES.GCM.seal(source, using: secret).combined else {
+            throw Problem(L10n.t("error.profile.encryptLibraryFailed"))
+        }
         let url = directory.appendingPathComponent(".library-" + UUID().uuidString)
         defer { try? fm.removeItem(at: url) }
         guard fm.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw Problem("无法写入配置，原版本已保留。")
+            throw Problem(L10n.t("error.profile.writeLibraryFailed"))
         }
         let handle = try FileHandle(forWritingTo: url)
         try handle.synchronize()
@@ -230,7 +241,7 @@ public struct ProfileStore {
         let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
         guard try AES.GCM.open(box, using: secret) == source,
             rename(url.path, archive.path) == 0
-        else { throw Problem("配置写入校验失败，原版本已保留。") }
+        else { throw Problem(L10n.t("error.profile.verifyLibraryFailed")) }
     }
     private static func keychain(create: Bool) throws -> SymmetricKey {
         var attrs: [String: Any] = [
@@ -246,14 +257,14 @@ public struct ProfileStore {
             return SymmetricKey(data: data)
         }
         guard status == errSecItemNotFound, create else {
-            throw Problem("无法读取配置密钥，请检查登录钥匙串。原配置已保留。")
+            throw Problem(L10n.t("error.profile.keychainReadFailed"))
         }
         let secret = SymmetricKey(size: .bits256)
         attrs[kSecValueData as String] = secret.withUnsafeBytes { Data($0) }
-        attrs[kSecAttrLabel as String] = "Clashit 配置密钥"
+        attrs[kSecAttrLabel as String] = L10n.t("error.profile.keychainLabel")
         attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(attrs as CFDictionary, nil) == errSecSuccess else {
-            throw Problem("无法写入钥匙串，未保存配置。")
+            throw Problem(L10n.t("error.profile.keychainWriteFailed"))
         }
         return secret
     }

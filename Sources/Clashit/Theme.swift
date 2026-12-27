@@ -1,12 +1,40 @@
+import ClashL10n
 import SwiftUI
 
 enum Accent: String, CaseIterable {
-    case blue = "霁蓝"
-    case jade = "松绿"
-    case violet = "鸢紫"
-    case amber = "琥珀"
-    case rose = "蔷薇"
-    case graphite = "石墨"
+    case blue
+    case jade
+    case violet
+    case amber
+    case rose
+    case graphite
+
+    var title: String {
+        switch self {
+        case .blue: L10n.t("accent.blue")
+        case .jade: L10n.t("accent.jade")
+        case .violet: L10n.t("accent.violet")
+        case .amber: L10n.t("accent.amber")
+        case .rose: L10n.t("accent.rose")
+        case .graphite: L10n.t("accent.graphite")
+        }
+    }
+
+    init?(persisted raw: String) {
+        if let direct = Self(rawValue: raw) {
+            self = direct
+            return
+        }
+        switch raw {
+        case "霁蓝": self = .blue
+        case "松绿": self = .jade
+        case "鸢紫": self = .violet
+        case "琥珀": self = .amber
+        case "蔷薇": self = .rose
+        case "石墨": self = .graphite
+        default: return nil
+        }
+    }
     var colors: (light: Int, dark: Int, dayRail: Int, nightRail: Int, daySelection: Int, nightSelection: Int) {
         switch self {
         case .blue: (0x205fb9, 0x8bbdff, 0xe8eff9, 0x293546, 0xcbdff8, 0x345375)
@@ -24,7 +52,7 @@ enum Accent: String, CaseIterable {
 
 @MainActor @Observable final class Theme {
     static let shared = Theme()
-    var accent = Accent(rawValue: UserDefaults.standard.string(forKey: "accent") ?? "") ?? .blue {
+    var accent = Accent(persisted: UserDefaults.standard.string(forKey: "accent") ?? "") ?? .blue {
         didSet { UserDefaults.standard.set(accent.rawValue, forKey: "accent") }
     }
 }
@@ -58,7 +86,7 @@ struct ThemePicker: View {
                                     Circle().strokeBorder(item.ink, lineWidth: 1.7).padding(-4)
                                 }
                             }
-                            Text(item.rawValue).font(.caption).foregroundStyle(current == item ? item.ink : Ink.sub)
+                            Text(item.title).font(.caption).foregroundStyle(current == item ? item.ink : Ink.sub)
                         }.frame(maxWidth: .infinity).padding(.vertical, 5).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(item == current ? .isSelected : [])
                 }

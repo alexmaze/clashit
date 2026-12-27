@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import Darwin
 import SwiftUI
 
@@ -9,7 +10,7 @@ private enum Resolver {
             var hints = addrinfo()
             hints.ai_socktype = SOCK_STREAM
             let status = getaddrinfo(host, nil, &hints, &first)
-            guard status == 0, let head = first else { throw Problem("未找到地址，请检查主机名或 DNS 设置。") }
+            guard status == 0, let head = first else { throw Problem(L10n.t("tools.dns.lookupFailed")) }
             defer { freeaddrinfo(head) }
             var addresses = [String]()
             var ptr = first
@@ -45,23 +46,28 @@ struct ToolsPage: View {
                 InterfacePanel(client: client)
                 Panel {
                     VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle("内核检查", "stethoscope") {
-                            Button("检查") { check() }
+                        SectionTitle(L10n.t("tools.coreCheck.title"), "stethoscope") {
+                            Button(L10n.t("tools.coreCheck.action")) { check() }
                         }
                         PairRow("Mihomo") { Text(client.path).textSelection(.enabled) }
-                        PairRow("混合端口") { Text("127.0.0.1:\(String(client.port))").monospacedDigit() }
+                        PairRow(L10n.t("overview.mixedPort")) {
+                            Text("127.0.0.1:\(String(client.port))").monospacedDigit()
+                        }
                         if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
                     }
                 }
                 Panel {
                     VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle("HTTP 回环实测", "arrow.triangle.2.circlepath") {
-                            Button(client.probe == nil ? "开始实测" : "传输中…") { client.diagnose() }
+                        SectionTitle(L10n.t("tools.loopback.title"), "arrow.triangle.2.circlepath") {
+                            Button(
+                                client.probe == nil ? L10n.t("tools.loopback.start") : L10n.t("tools.loopback.running")
+                            ) { client.diagnose() }
                                 .disabled(!client.builtIn || client.probe != nil || client.busy)
                         }
                         Text(
                             client.builtIn
-                                ? "启动直连内核，通过本机代理传输并逐字节校验数据。仅使用回环地址，不更改系统代理。" : "仅内置直连配置可运行此测试，避免将回环请求发送给外部节点。"
+                                ? L10n.t("tools.loopback.builtInNote")
+                                : L10n.t("tools.loopback.nonBuiltInNote")
                         ).foregroundStyle(.secondary)
                         if client.probe != nil || client.reportCard != nil {
                             Scope(points: client.network.core.points, seconds: 15, compact: true)
@@ -71,14 +77,17 @@ struct ToolsPage: View {
                         }
                         if let report = client.reportCard {
                             HStack {
-                                Label("双向校验通过", systemImage: "checkmark.seal.fill").foregroundStyle(Ink.green)
+                                Label(L10n.t("tools.loopback.passed"), systemImage: "checkmark.seal.fill")
+                                    .foregroundStyle(Ink.green)
                                 Spacer()
                                 Text(
-                                    "建连 " + String(format: "%.2f ms", report.elapsedMS) + "  ·  "
-                                        + bytes(report.bytes))
+                                    L10n.t(
+                                        "tools.loopback.summary",
+                                        String(format: "%.2f", report.elapsedMS),
+                                        bytes(report.bytes)))
                                 Text(report.date, style: .time).foregroundStyle(.secondary)
                             }
-                            Button("查看本机请求") {
+                            Button(L10n.t("tools.loopback.viewRequests")) {
                                 client.connectionQuery = "127.0.0.1"
                                 client.includeRecent = true
                                 client.page = .connections
@@ -88,12 +97,13 @@ struct ToolsPage: View {
                 }
                 Panel {
                     VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle("DNS 对照查询", "globe") {
+                        SectionTitle(L10n.t("tools.dns.title"), "globe") {
                             Text(duration).foregroundStyle(.secondary)
                         }
                         HStack {
-                            TextField("主机名", text: $host).textFieldStyle(.roundedBorder).onSubmit(lookup)
-                            Button("查询", action: lookup)
+                            TextField(L10n.t("tools.dns.hostname"), text: $host).textFieldStyle(.roundedBorder)
+                                .onSubmit(lookup)
+                            Button(L10n.t("tools.dns.query"), action: lookup)
                                 .disabled(loading || host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }.controlSize(.large)
                         if !kernelResult.isEmpty {
@@ -114,18 +124,24 @@ struct ToolsPage: View {
         .onChange(of: client.running) { check() }
         .onChange(of: client.port) { check() }
         .onChange(of: client.path) { check() }
+        .onChange(of: Localization.shared.resolved) { check() }
     }
     func check() {
         if !FileManager.default.isExecutableFile(atPath: client.path) {
-            status = "未找到可执行文件，请在设置中选择内核。"
+            status = L10n.t("tools.coreCheck.missing")
             return
         }
         if client.running {
-            client.perform { item in status = "控制器在线 · Mihomo " + (try await item.api.version()) }
+            client.perform { item in
+                status = L10n.t("tools.coreCheck.online", try await item.api.version())
+            }
         } else {
             do {
                 _ = try Engine.freePort(client.port)
-                status = (1024...65535).contains(client.port) ? "内核文件可执行 · 混合端口可用" : "端口必须在 1024–65535 之间"
+                status =
+                    (1024...65535).contains(client.port)
+                    ? L10n.t("tools.coreCheck.ready")
+                    : L10n.t("tools.coreCheck.invalidPort")
             } catch { status = error.localizedDescription }
         }
     }
@@ -134,9 +150,9 @@ struct ToolsPage: View {
         guard !loading, !hostname.isEmpty else { return }
         loading = true
         let api = client.launch?.api
-        kernelResult = api == nil ? "内核未运行" : "正在查询…"
+        kernelResult = api == nil ? L10n.t("tools.dns.coreStopped") : L10n.t("tools.dns.querying")
         result = []
-        duration = "正在解析…"
+        duration = L10n.t("tools.dns.resolving")
         Task {
             let start = Date()
             do {
@@ -150,7 +166,7 @@ struct ToolsPage: View {
                         answers.append((v6 ? "AAAA · " : "A · ") + error.localizedDescription)
                     }
                 }
-                kernelResult = answers.isEmpty ? "无记录" : answers.joined(separator: "  ·  ")
+                kernelResult = answers.isEmpty ? L10n.t("tools.dns.noRecords") : answers.joined(separator: "  ·  ")
             }
             loading = false
         }
@@ -163,21 +179,22 @@ struct InterfacePanel: View {
         let info = client.network.adapter
         Panel {
             VStack(spacing: 12) {
-                SectionTitle("网络环境", "network") {
-                    Text(info.name.isEmpty ? "未连接" : "已连接").foregroundStyle(Ink.sub).font(.callout)
+                SectionTitle(L10n.t("tools.interface.title"), "network") {
+                    Text(info.name.isEmpty ? L10n.t("common.disconnected") : L10n.t("common.connected"))
+                        .foregroundStyle(Ink.sub).font(.callout)
                 }
                 Divider()
-                PairRow("网络接口") {
+                PairRow(L10n.t("tools.interface.name")) {
                     HStack(spacing: 7) {
                         StatusDot(on: !info.name.isEmpty)
-                        Text(info.label)
-                        if info.name != info.label {
+                        Text(info.displayLabel)
+                        if !info.name.isEmpty && info.name != info.label {
                             Text(info.name).foregroundStyle(.secondary).font(.system(.callout, design: .monospaced))
                         }
                     }
                 }
-                PairRow("本机地址") { address(info.ip) }
-                PairRow("默认网关") { address(info.router) }
+                PairRow(L10n.t("tools.interface.ip")) { address(info.ip) }
+                PairRow(L10n.t("tools.interface.gateway")) { address(info.router) }
                 PairRow("DNS") { address(info.dns.joined(separator: ", ")) }
             }
         }

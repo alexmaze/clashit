@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 
 public struct Candidate: Codable, Identifiable, Equatable, Sendable {
@@ -79,14 +80,16 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
             pending.append(
                 .init(
                     id: revision, profile: copy, needsSource: true,
-                    reason: p.subscription == nil ? "请重新导入本地源文件。" : "请重新获取原文以确认来源。", received: p.updated))
+                    reason: p.subscription == nil
+                        ? L10n.t("error.profile.reimportLocal")
+                        : L10n.t("error.profile.refetchSource"), received: p.updated))
         }
     }
 
     /// Local modifications are independent of the subscription body. Only a
     /// permit from the same committed identity can be proposed for reuse.
     @discardableResult public mutating func stage(_ input: Profile, downloadedAt: Date? = nil) throws -> UUID? {
-        guard trial == nil else { throw Problem("正在切换配置。") }
+        guard trial == nil else { throw Problem(L10n.t("error.profile.switching")) }
         let old = verified.first { $0.id == input.id }
         var p = input
         p.dnsAuthorization = old?.dnsAuthorization
@@ -108,7 +111,7 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
             return nil
         }
         if let prior = pending.first(where: { !$0.needsSource && same($0.profile) }) { return prior.id }
-        guard !full(p.id) else { throw Problem("已有 3 份待处理版本，清理后可继续下载。") }
+        guard !full(p.id) else { throw Problem(L10n.t("error.profile.pendingFull")) }
         let id = UUID()
         p.revision = id
         pending.insert(.init(id: id, profile: p, needsSource: false, reason: nil, received: Date()), at: 0)
@@ -122,9 +125,9 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
     }
 
     public mutating func rename(_ id: UUID, to rawName: String) throws {
-        guard trial == nil else { throw Problem("正在切换配置，请稍后再重命名。") }
+        guard trial == nil else { throw Problem(L10n.t("error.profile.switchingRename")) }
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { throw Problem("配置名称不能为空。") }
+        guard !name.isEmpty else { throw Problem(L10n.t("error.profile.emptyName")) }
         for i in verified.indices where verified[i].id == id { verified[i].name = name }
         for i in history.indices where history[i].id == id { history[i].name = name }
         for i in pending.indices where pending[i].profile.id == id { pending[i].profile.name = name }
@@ -154,7 +157,7 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
         guard
             var p = pending.first(where: { $0.id == revision && !$0.needsSource })?.profile ?? verified.first(
                 where: { $0.revision == revision }) ?? history.first(where: { $0.revision == revision })
-        else { throw Problem("原文尚未确认或版本已变，请重新审查。") }
+        else { throw Problem(L10n.t("error.profile.unconfirmedRevision")) }
         if let latest = verified.first(where: { $0.id == p.id }) {
             p.dnsAuthorization = latest.dnsAuthorization
             p.refreshHours = latest.refreshHours
@@ -162,7 +165,9 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
         return p
     }
     public mutating func begin(_ record: Activation) throws {
-        guard trial == nil, record.previous == current?.revision else { throw Problem("当前版本已变化，请重新审查。") }
+        guard trial == nil, record.previous == current?.revision else {
+            throw Problem(L10n.t("error.profile.currentChanged"))
+        }
         _ = try proposed(record.revision)
         trial = record
     }
@@ -172,7 +177,9 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
         self.warning = warning
     }
     public mutating func rechecked(_ id: UUID, proof: Verification) throws {
-        guard trial == nil, current?.revision == id, !proof.checks.isEmpty else { throw Problem("验证结果已过期。") }
+        guard trial == nil, current?.revision == id, !proof.checks.isEmpty else {
+            throw Problem(L10n.t("error.profile.verificationExpired"))
+        }
         evidence[id] = proof
         warning = nil
     }
@@ -180,10 +187,10 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
     public mutating func commit(_ profile: Profile, verification: Verification) throws {
         guard let id = profile.revision, trial?.revision == id, trial?.previous == current?.revision,
             !verification.checks.isEmpty
-        else { throw Problem("验证版本不一致。") }
+        else { throw Problem(L10n.t("error.profile.versionMismatch")) }
         var reviewed = try proposed(id)
         reviewed.dnsAuthorization = profile.dnsAuthorization
-        guard reviewed == profile else { throw Problem("配置内容已改变，需要重新验证。") }
+        guard reviewed == profile else { throw Problem(L10n.t("error.profile.contentChanged")) }
         if let prior = verified.first(where: { $0.id == profile.id }), prior.revision != id {
             history.insert(prior, at: 0)
         }

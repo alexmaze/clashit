@@ -1,17 +1,30 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 import UniformTypeIdentifiers
 
 enum Page: String, CaseIterable, Identifiable {
-    case home = "概览"
-    case connections = "请求查看器"
-    case usage = "流量统计"
-    case nodes = "策略组"
-    case rules = "分流规则"
-    case profiles = "配置文件"
-    case tools = "网络诊断"
-    case logs = "事件日志"
+    case home
+    case connections
+    case usage
+    case nodes
+    case rules
+    case profiles
+    case tools
+    case logs
     var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .home: L10n.t("page.overview")
+        case .connections: L10n.t("page.requests")
+        case .usage: L10n.t("page.traffic")
+        case .nodes: L10n.t("page.proxies")
+        case .rules: L10n.t("page.rules")
+        case .profiles: L10n.t("page.profiles")
+        case .tools: L10n.t("page.diagnostics")
+        case .logs: L10n.t("page.logs")
+        }
+    }
     var symbol: String {
         switch self {
         case .home: "waveform.path.ecg"
@@ -27,19 +40,32 @@ enum Page: String, CaseIterable, Identifiable {
 }
 
 struct LogEntry: Identifiable {
+    enum Level: String, CaseIterable {
+        case debug, info, warning, error
+        var title: String {
+            switch self {
+            case .debug: L10n.t("logLevel.debug")
+            case .info: L10n.t("logLevel.info")
+            case .warning: L10n.t("logLevel.warning")
+            case .error: L10n.t("logLevel.error")
+            }
+        }
+    }
+
     let id = UUID()
     let date = Date()
     let text: String
-    let level: String
+    let kind: Level
+    var level: String { kind.title }
     init(_ line: String) {
         let redacted = line.replacingOccurrences(
             of: #"https?://[^\s"']+"#, with: "[URL]", options: .regularExpression)
-        level =
+        kind =
             redacted.contains("level=error") || redacted.contains("level=fatal")
-            ? "错误"
+            ? .error
             : redacted.contains("level=warning")
-                ? "警告"
-                : redacted.contains("level=debug") ? "调试" : "信息"
+                ? .warning
+                : redacted.contains("level=debug") ? .debug : .info
         if let range = redacted.range(of: " msg=\""), redacted.hasSuffix("\"") {
             text = String(redacted[range.upperBound...].dropLast())
         } else {
@@ -113,6 +139,7 @@ struct LogEntry: Identifiable {
     var settingsVisible = false {
         didSet { applyDockVisibility() }
     }
+    @ObservationIgnored weak var settingsWindow: NSWindow?
     var hideDockWhenClosed = UserDefaults.standard.bool(forKey: "hideDockWhenClosed") {
         didSet {
             UserDefaults.standard.set(hideDockWhenClosed, forKey: "hideDockWhenClosed")
@@ -178,7 +205,7 @@ struct LogEntry: Identifiable {
     var compactSidebar = UserDefaults.standard.bool(forKey: "compactSidebar") {
         didSet { UserDefaults.standard.set(compactSidebar, forKey: "compactSidebar") }
     }
-    var appearance = Appearance(rawValue: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system {
+    var appearance = Appearance(persisted: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: "appearance")
             applySystemAppearance()
@@ -289,8 +316,8 @@ struct LogEntry: Identifiable {
     var includeRecent = false
     var state: String {
         if let operation { return operation }
-        if proxyEnabled && !running { return "请恢复系统代理" }
-        return running ? "运行中" : "已停止"
+        if proxyEnabled && !running { return L10n.t("state.restoreProxy") }
+        return running ? L10n.t("state.running") : L10n.t("state.stopped")
     }
 
     init(
@@ -317,12 +344,14 @@ struct LogEntry: Identifiable {
             Engine.removeAbandonedRuntimeFiles(in: directory, known: library.revisions)
             if library.trial != nil {
                 var state = library
-                state.abort("上次验证中断，未提交。", warning: "上次切换中断。请核对系统代理和 TUN，再重新验证已提交版本。")
+                state.abort(
+                    L10n.t("error.profile.abortedOnCrash"),
+                    warning: L10n.t("error.profile.abortedOnCrashWarning"))
                 try persist(state)
             }
             if hasUnselectedProfiles || library.warning != nil { page = .profiles }
             loadPreview()
-            if proxyEnabled { message = "上次退出时系统代理未恢复。请先关闭「系统代理」来恢复原有设置。" }
+            if proxyEnabled { message = L10n.t("client.unrecoveredProxyOnLaunch") }
         } catch {
             canSave = false
             report(error)
@@ -382,12 +411,12 @@ struct LogEntry: Identifiable {
     func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        toast("已复制到剪贴板")
+        toast(L10n.t("common.copied"))
     }
 
     func report(_ error: Error) {
-        message = error is URLError ? "网络请求未完成，请检查网络后重试。" : error.localizedDescription
-        append("level=error msg=\"\(message ?? "操作失败")\"")
+        message = error is URLError ? L10n.t("common.networkRequestFailed") : error.localizedDescription
+        append("level=error msg=\"\(message ?? L10n.t("common.operationFailed"))\"")
     }
 
     func job(_ title: String, action: @escaping @MainActor () async throws -> Void) {
@@ -417,9 +446,9 @@ struct LogEntry: Identifiable {
             await network.sampleOnce()
             let currentName = network.adapter.name
             if !previousName.isEmpty, !currentName.isEmpty, previousName != currentName {
-                append("level=info msg=\"主网络接口已切换：\(previousName) → \(currentName)\"")
+                append("level=info msg=\"\(L10n.t("client.networkSwitchedLog", previousName, currentName))\"")
                 if proxyEnabled && running && !busy {
-                    toast("网络已切换至 \(network.adapter.label)，如代理未生效请重新开关系统代理")
+                    toast(L10n.t("client.networkSwitchedToast", network.adapter.displayLabel))
                 }
             }
         }
@@ -429,21 +458,21 @@ struct LogEntry: Identifiable {
         guard !busy else { return }
         if running {
             if tunnel.active {
-                job("正在停止") { try await self.stopAsync() }
+                job(L10n.t("state.stopping")) { try await self.stopAsync() }
             } else {
                 do { try stop() } catch { report(error) }
             }
         } else {
-            job("正在启动") { try await self.startRequested() }
+            job(L10n.t("state.starting")) { try await self.startRequested() }
         }
     }
 
     func start(tunnelHandle: FileHandle? = nil) async throws {
         guard canSave, !hasUnselectedProfiles || trialProfile != nil else {
             page = .profiles
-            throw Problem("还没有已选定的可用配置，请先审查并验证。")
+            throw Problem(L10n.t("error.profile.noSelected"))
         }
-        guard !proxyEnabled else { throw Problem("请先关闭系统代理，恢复之前的网络设置。") }
+        guard !proxyEnabled else { throw Problem(L10n.t("error.profile.disableProxyFirst")) }
         if let host = probeTarget.url.host {
             let audit = try Configuration.audit(active, port: port, tunnel: tunnelHandle != nil)
             try audit.requireReady()
@@ -552,7 +581,7 @@ struct LogEntry: Identifiable {
         var tick = 0
         while !Task.isCancelled {
             do {
-                guard item.process.isRunning else { throw Problem("Mihomo 意外退出。") }
+                guard item.process.isRunning else { throw Problem(L10n.t("error.engine.unexpectedExit")) }
                 var snapshot = try await item.api.statistics()
                 try Task.checkCancellation()
                 if let probeFlow, let path = Bundle.main.executablePath {
@@ -622,16 +651,16 @@ struct LogEntry: Identifiable {
             try await item.api.changeLogLevel(value)
             if self.launch?.process === item.process {
                 self.logLevel = value
-                self.toast("日志级别已设为「\(value.title)」")
+                self.toast(L10n.t("client.logLevelToast", value.title))
             }
         }
     }
 
     func disconnectAllConnections() {
         guard let item = launch, running, !busy else { return }
-        job("断开全部连接") {
+        job(L10n.t("client.disconnectAllJob")) {
             try await item.api.disconnectAll()
-            self.toast("已断开全部活动连接")
+            self.toast(L10n.t("client.disconnectAllToast"))
         }
     }
 
@@ -691,7 +720,7 @@ struct LogEntry: Identifiable {
             }
             if !Task.isCancelled {
                 batch = nil
-                toast("测速完成")
+                toast(L10n.t("client.benchmarkDoneToast"))
             }
         }
     }
@@ -699,7 +728,7 @@ struct LogEntry: Identifiable {
     func diagnose() {
         guard builtIn, probe == nil, !busy else { return }
         if !running {
-            job("启动直连内核") {
+            job(L10n.t("client.startDirectCoreJob")) {
                 try await self.start()
                 self.beginProbe()
             }
@@ -717,8 +746,8 @@ struct LogEntry: Identifiable {
                 }
                 try Task.checkCancellation()
                 reportCard = result
-                append("本机 HTTP CONNECT 验证通过，双向 \(result.bytes) 字节。")
-                toast("回环验证通过 · 双向传输正常")
+                append(L10n.t("count.loopbackBytes", result.bytes))
+                toast(L10n.t("client.loopbackPassedToast"))
             } catch { if !Task.isCancelled { report(error) } }
             if !Task.isCancelled {
                 probe = nil

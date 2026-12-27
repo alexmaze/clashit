@@ -1,5 +1,6 @@
 import AppKit
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 enum ChromeLayout {
@@ -102,6 +103,7 @@ struct Sidebar: View {
     let client: Client
     var compact: Bool { client.compactSidebar }
     @Environment(\.colorScheme) var scheme
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -111,7 +113,9 @@ struct Sidebar: View {
                 } label: {
                     Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium))
                         .frame(width: 30, height: 30).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(Ink.sub).help("切换边栏 ⌃⌘S").accessibilityLabel("切换边栏")
+                }.buttonStyle(.plain).foregroundStyle(Ink.sub)
+                    .help(L10n.t("sidebar.toggleShortcutHelp"))
+                    .accessibilityLabel(L10n.t("sidebar.toggle"))
                 if compact { Spacer() }
             }
             .frame(height: ChromeLayout.sidebarRowHeight)
@@ -125,9 +129,9 @@ struct Sidebar: View {
                     Spacer()
                 }.padding(.leading, 4).padding(.top, 16).padding(.bottom, 20)
             }
-            group("监控", [.home, .connections, .usage])
-            group("管理", [.nodes, .rules, .profiles])
-            group("工具", [.tools, .logs])
+            group(L10n.t("sidebar.group.monitor"), [.home, .connections, .usage])
+            group(L10n.t("sidebar.group.manage"), [.nodes, .rules, .profiles])
+            group(L10n.t("sidebar.group.tools"), [.tools, .logs])
             Spacer(minLength: 2)
             Divider().padding(.horizontal, 4)
             HStack(spacing: 6) {
@@ -138,23 +142,30 @@ struct Sidebar: View {
                         HStack(spacing: 10) {
                             Image(systemName: "square.stack.3d.up").font(.system(size: 16))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(client.active.name).fontWeight(.medium).lineLimit(1)
+                                Text(client.active.displayName).fontWeight(.medium).lineLimit(1)
                                 Text(
                                     client.version.isEmpty ? "Mihomo · " + client.state : "Mihomo " + client.version
                                 ).font(.caption).foregroundStyle(Ink.quiet).lineLimit(1)
                             }
                         }
-                    }.buttonStyle(.plain).help(client.active.name)
+                    }.buttonStyle(.plain).help(client.active.displayName)
                     Spacer(minLength: 2)
                 }
-                SettingsLink { Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 26, height: 28) }
-                    .buttonStyle(.plain).foregroundStyle(Ink.sub).help("设置 ⌘,").accessibilityLabel("打开设置")
+                Button {
+                    client.revealSettings { openWindow(id: SceneID.settings) }
+                } label: {
+                    Image(systemName: "gearshape").font(.system(size: 16)).frame(width: 26, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Ink.sub)
+                    .help(L10n.t("common.settingsShortcutHelp"))
+                    .accessibilityLabel(L10n.t("common.openSettings"))
                     .overlay(alignment: .topTrailing) {
                         let hasKernelUpdate =
                             client.kernel.managed && (client.kernel.offered != nil || client.kernel.state.pending != nil)
                         if hasKernelUpdate || client.appUpdate.available != nil || client.appUpdate.staged != nil {
                             Circle().fill(Ink.blue).frame(width: 7, height: 7).allowsHitTesting(false)
-                                .accessibilityLabel("有可用更新")
+                                .accessibilityLabel(L10n.t("common.updateAvailable"))
                         }
                     }
             }.padding(.horizontal, 6).padding(.vertical, 15)
@@ -195,7 +206,7 @@ struct RailItem: View {
                 Image(systemName: page.symbol).font(.system(size: 15, weight: selected ? .medium : .regular)).frame(
                     width: 19)
                 if !compact {
-                    Text(page.rawValue).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(
+                    Text(page.title).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(
                         1)
                     Spacer(minLength: 0)
                     if page == .connections, client.running {
@@ -210,8 +221,8 @@ struct RailItem: View {
                 selected ? Ink.selected : (hover ? Ink.tone : Color.clear), in: RoundedRectangle(cornerRadius: 10)
             )
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(page.rawValue)
-            .accessibilityLabel(page.rawValue)
+        }.buttonStyle(.plain).help(page.title)
+            .accessibilityLabel(page.title)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .onHover { hover = $0 }
     }
@@ -239,14 +250,15 @@ struct RoutePicker: View {
                 } label: {
                     Text(mode.title).font(.system(size: 12, weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Ink.active : Ink.sub)
-                        .frame(width: 51, height: 25)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 52, minHeight: 25)
                         .background(selected ? Ink.selected.opacity(0.7) : .clear, in: Capsule())
                         .contentShape(Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.padding(3).modifier(GlassSurface())
             .disabled(!client.running || client.busy)
-            .help(client.running ? "切换出站模式" : "启动内核后可切换出站模式")
+            .help(client.running ? L10n.t("header.routePicker.help") : L10n.t("header.routePicker.disabledHelp"))
     }
 }
 
@@ -256,16 +268,16 @@ struct WindowHeader: View {
     @FocusState private var searchFocused: Bool
     var searchPrompt: String? {
         switch client.page {
-        case .connections: client.running ? "搜索请求" : nil
-        case .nodes: "搜索节点"
-        case .rules: "搜索规则"
-        case .logs: "搜索事件"
+        case .connections: client.running ? L10n.t("header.search.requests") : nil
+        case .nodes: L10n.t("header.search.proxies")
+        case .rules: L10n.t("header.search.rules")
+        case .logs: L10n.t("header.search.logs")
         default: nil
         }
     }
     var body: some View {
         HStack(spacing: 11) {
-            Text(client.page.rawValue).font(.system(size: 15, weight: .semibold)).fixedSize()
+            Text(client.page.title).font(.system(size: 15, weight: .semibold)).fixedSize()
             Spacer()
             if let prompt = searchPrompt {
                 HStack(spacing: 6) {
@@ -273,7 +285,10 @@ struct WindowHeader: View {
                         searchFocused = true
                     } label: {
                         Image(systemName: "magnifyingglass").font(.callout)
-                    }.buttonStyle(.plain).help("搜索 ⌘F").keyboardShortcut("f").accessibilityLabel("聚焦搜索")
+                    }.buttonStyle(.plain)
+                        .help(L10n.t("header.search.shortcutHelp"))
+                        .keyboardShortcut("f")
+                        .accessibilityLabel(L10n.t("header.search.focus"))
                     TextField(prompt, text: $client.search).textFieldStyle(.plain).font(.callout)
                         .focused($searchFocused).onExitCommand {
                             if client.search.isEmpty { searchFocused = false } else { client.search = "" }
@@ -283,9 +298,9 @@ struct WindowHeader: View {
                             client.search = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
-                        }.buttonStyle(.plain).accessibilityLabel("清空搜索")
+                        }.buttonStyle(.plain).accessibilityLabel(L10n.t("header.search.clear"))
                     }
-                }.padding(.horizontal, 10).frame(width: 163, height: 30).foregroundStyle(Ink.sub).background(
+                }.padding(.horizontal, 10).frame(width: 176, height: 30).foregroundStyle(Ink.sub).background(
                     Ink.tone, in: Capsule())
             }
             RoutePicker(client: client)
@@ -294,10 +309,12 @@ struct WindowHeader: View {
             } label: {
                 Image(systemName: scheme == .dark ? "sun.max" : "moon").font(.system(size: 15))
                     .frame(width: 32, height: 32).foregroundStyle(Ink.sub).contentShape(Circle())
-            }.buttonStyle(.plain).modifier(GlassSurface()).help("切换明暗外观").accessibilityLabel("切换明暗外观")
+            }.buttonStyle(.plain).modifier(GlassSurface())
+                .help(L10n.t("header.appearance.toggleHelp"))
+                .accessibilityLabel(L10n.t("header.appearance.toggleHelp"))
                 .contextMenu {
                     ForEach(Appearance.allCases, id: \.self) { item in
-                        Button(item.rawValue) { client.appearance = item }
+                        Button(item.title) { client.appearance = item }
                     }
                 }
             KernelButton(client: client)
@@ -318,7 +335,7 @@ struct KernelButton: View {
             }.frame(width: 32, height: 32).foregroundStyle(client.running ? Ink.blue : Ink.sub).contentShape(
                 Circle())
         }.buttonStyle(.plain).modifier(GlassSurface()).disabled(client.busy || !client.canSave)
-            .help(client.running ? "停止内核 ⌘R" : "启动内核 ⌘R")
-            .accessibilityLabel(client.running ? "停止内核" : "启动内核")
+            .help(client.running ? L10n.t("command.stopCoreShortcutHelp") : L10n.t("command.startCoreShortcutHelp"))
+            .accessibilityLabel(client.running ? L10n.t("command.stopCore") : L10n.t("command.startCore"))
     }
 }

@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import Foundation
 import ServiceManagement
 import Testing
@@ -57,7 +58,7 @@ import Testing
     } catch {
         #expect(error.localizedDescription.contains("SMAppServiceErrorDomain 3"))
         #expect(error.localizedDescription.contains("com.apple.test 72"))
-        #expect(error.localizedDescription.contains("签名"))
+        #expect(error.localizedDescription.contains(L10n.t("error.tunnel.sm.invalidSignature").trimmingCharacters(in: .whitespaces)))
     }
 }
 
@@ -114,7 +115,7 @@ import Testing
 @MainActor @Test func registrationEPERMShowsActionAndCode() {
     let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1)
     let detail = TunnelRegistration.detail(denied)
-    #expect(detail.contains("登录项与扩展"))
+    #expect(detail.contains(L10n.t("error.tunnel.sm.authFailure").trimmingCharacters(in: .whitespaces)))
     #expect(detail.contains("SMAppServiceErrorDomain 1"))
-    #expect(!detail.contains("签名"))
+    #expect(!detail.contains(L10n.t("error.tunnel.sm.invalidSignature").trimmingCharacters(in: .whitespaces)))
 }

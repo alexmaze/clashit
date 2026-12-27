@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 struct KernelSettingsView: View {
@@ -15,7 +16,7 @@ struct KernelSettingsView: View {
     private func applyPortInput() {
         let trimmed = portInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let value = Int(trimmed), (1024...65535).contains(value) else {
-            portError = "端口需在 1024–65535 之间。"
+            portError = L10n.t("kernel.settings.portError")
             return
         }
         portError = nil
@@ -23,16 +24,16 @@ struct KernelSettingsView: View {
     }
 
     var body: some View {
-        Section("本机内核") {
+        Section(L10n.t("kernel.settings.section")) {
             Picker(
-                "内核来源",
+                L10n.t("kernel.settings.source"),
                 selection: Binding(
                     get: { kernel.state.source },
                     set: { value in edit { try kernel.select(value) } }
                 )
             ) {
-                Text("Clashit 托管").tag(KernelState.Source.managed)
-                Text("外部内核").tag(KernelState.Source.external)
+                Text(L10n.t("kernel.settings.managed")).tag(KernelState.Source.managed)
+                Text(L10n.t("kernel.settings.external")).tag(KernelState.Source.external)
             }.disabled(locked || kernel.readOnly)
 
             if kernel.managed {
@@ -40,25 +41,27 @@ struct KernelSettingsView: View {
             } else {
                 HStack {
                     TextField(
-                        "可执行文件",
+                        L10n.t("kernel.settings.executable"),
                         text: Binding(
                             get: { kernel.state.externalPath },
                             set: { file in edit { try kernel.select(.external, externalPath: file) } }))
-                    Button("选择…") {
+                    Button(L10n.t("kernel.settings.choose")) {
                         let panel = NSOpenPanel()
                         if panel.runModal() == .OK, let url = panel.url {
                             edit { try kernel.select(.external, externalPath: url.path) }
                         }
                     }
-                    Button("重新发现") { edit { try kernel.select(.external, externalPath: Engine.defaultPath) } }
+                    Button(L10n.t("kernel.settings.rediscover")) {
+                        edit { try kernel.select(.external, externalPath: Engine.defaultPath) }
+                    }
                 }.disabled(locked)
-                Text("外部内核由你自行维护。Clashit 不会更新或删除这个文件。")
+                Text(L10n.t("kernel.settings.externalNote"))
                     .font(.callout).foregroundStyle(.secondary)
             }
             if let text = kernel.notice {
                 Text(text).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
-            TextField("混合端口", text: $portInput)
+            TextField(L10n.t("kernel.settings.mixedPort"), text: $portInput)
                 .disabled(client.running || client.busy)
                 .onSubmit { applyPortInput() }
                 .onChange(of: portInput) {
@@ -67,7 +70,7 @@ struct KernelSettingsView: View {
                         portError = nil
                         if client.port != value { client.port = value }
                     } else if !trimmed.isEmpty {
-                        portError = "端口需在 1024–65535 之间。"
+                        portError = L10n.t("kernel.settings.portError")
                     }
                 }
                 .onAppear { portInput = String(client.port) }
@@ -79,50 +82,57 @@ struct KernelSettingsView: View {
                 Text(portError).font(.callout).foregroundStyle(.orange)
             }
             HStack {
-                Button("恢复默认端口") { client.port = 7890 }
-                Button("选择空闲端口") {
+                Button(L10n.t("kernel.settings.defaultPort")) { client.port = 7890 }
+                Button(L10n.t("kernel.settings.freePort")) {
                     do { client.port = try Engine.freePort() } catch { client.report(error) }
                 }
             }.disabled(client.running || client.busy)
-        }.confirmationDialog("切换内核会短暂中断现有连接", isPresented: $client.kernelChoice) {
-            Button("立即重启并应用") { client.restartWithPendingKernel() }
-            Button("下次启动时应用", role: .cancel) {}
+        }.confirmationDialog(L10n.t("kernel.confirm.title"), isPresented: $client.kernelChoice) {
+            Button(L10n.t("kernel.settings.restartAndApply")) { client.restartWithPendingKernel() }
+            Button(L10n.t("kernel.confirm.nextStart"), role: .cancel) {}
         } message: {
-            Text("将切换至 Mihomo \(kernel.state.pending?.version.description ?? "")。切换 TUN 或配置不会触发延后更新。")
+            Text(L10n.t("kernel.confirm.message", kernel.state.pending?.version.description ?? ""))
         }
     }
 
     @ViewBuilder private var managed: some View {
-        LabeledContent(client.running ? "正在运行" : "已选版本") {
+        LabeledContent(client.running ? L10n.t("kernel.settings.running") : L10n.t("kernel.settings.selected")) {
             let version = client.running ? client.version : kernel.state.current.version.description
-            let label = version == "0.0.0" ? "开发环境" : "Mihomo " + version
+            let label = version == "0.0.0" ? L10n.t("kernel.settings.devEnv") : "Mihomo " + version
             let source =
-                kernel.selected.bundled ? (kernel.selected.version.description == "0.0.0" ? "本机" : "内置") : "已下载"
+                kernel.selected.bundled
+                ? (kernel.selected.version.description == "0.0.0"
+                    ? L10n.t("kernel.settings.sourceLocal")
+                    : L10n.t("kernel.settings.sourceBundled"))
+                : L10n.t("kernel.settings.sourceDownloaded")
             Text("\(label) · \(source) · \(KernelUpdater.arch)")
                 .textSelection(.enabled)
         }
         Toggle(
-            "每 24 小时检查正式版更新",
+            L10n.t("kernel.settings.autoCheck"),
             isOn: Binding(
                 get: { kernel.state.autoCheck }, set: { enabled in edit { try kernel.setAutoCheck(enabled) } }
             )
         ).disabled(kernel.readOnly || client.busy)
         if let progress = kernel.progress {
             HStack {
-                Text(progress == 1 ? "正在校验" : "下载中 \(Int(progress * 100))%")
+                Text(
+                    progress == 1
+                        ? L10n.t("kernel.settings.verifying")
+                        : L10n.t("kernel.settings.downloading", Int(progress * 100)))
                 ProgressView(value: progress)
-                Button("取消") { client.kernelTask?.cancel() }
+                Button(L10n.t("common.cancel")) { client.kernelTask?.cancel() }
             }
         } else if let trial = kernel.state.trial {
-            LabeledContent("正在试用", value: trial.to.version.description)
+            LabeledContent(L10n.t("kernel.settings.testing"), value: trial.to.version.description)
         } else if let pending = kernel.state.pending {
             HStack {
-                Text("待应用 · \(pending.version.description)")
+                Text(L10n.t("kernel.settings.pending", pending.version.description))
                 Spacer()
                 if client.running {
-                    Button("立即重启并应用") { client.kernelChoice = true }
+                    Button(L10n.t("kernel.settings.restartAndApply")) { client.kernelChoice = true }
                 }
-                Button("取消切换") {
+                Button(L10n.t("kernel.settings.cancelSwitch")) {
                     edit {
                         try kernel.cancelPending()
                         kernel.notice = nil
@@ -132,19 +142,28 @@ struct KernelSettingsView: View {
         } else {
             HStack {
                 if let offered = kernel.offered {
-                    Text("新版本 \(offered.description)").foregroundStyle(Ink.blue)
-                    Button("一键升级") { client.downloadKernel() }.buttonStyle(.borderedProminent)
+                    Text(L10n.t("kernel.settings.newVersion", offered.description)).foregroundStyle(Ink.blue)
+                    Button(L10n.t("kernel.settings.upgradeNow")) { client.downloadKernel() }
+                        .buttonStyle(.borderedProminent)
                 } else if let last = kernel.state.lastCheckedAt {
-                    Text("上次检查 \(last.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(
+                        L10n.t(
+                            "kernel.settings.lastChecked",
+                            L10n.date(last, date: .abbreviated, time: .shortened))
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(kernel.checking ? "正在检查…" : "检查更新") { client.checkKernel(force: true) }
+                Button(kernel.checking ? L10n.t("kernel.settings.checking") : L10n.t("kernel.settings.checkNow")) {
+                    client.checkKernel(force: true)
+                }
             }.disabled(kernel.working || kernel.readOnly || client.busy)
             if !kernel.alternatives.isEmpty {
-                Menu("切换到保留版本") {
+                Menu(L10n.t("kernel.settings.rollbackMenu")) {
                     ForEach(kernel.alternatives, id: \.self) { item in
-                        Button("\(item.bundled ? "内置版本" : "上一版本") · \(item.version.description)") {
+                        Button(
+                            "\(item.bundled ? L10n.t("kernel.settings.bundledVersion") : L10n.t("kernel.settings.previousVersion")) · \(item.version.description)"
+                        ) {
                             client.chooseRollback(item)
                         }
                     }

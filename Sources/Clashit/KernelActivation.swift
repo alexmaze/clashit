@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import Foundation
 
 extension Client {
@@ -18,9 +19,11 @@ extension Client {
                 try Task.checkCancellation()
                 guard kernel.state.pending == nil else { return }
                 try kernel.checked(release, force: force, now: now)
-                if !force, kernel.release != nil { toast("Mihomo \(release.version) 可用，请在设置中升级") }
+                if !force, kernel.release != nil {
+                    toast(L10n.t("kernel.notice.availableToast", release.version.description))
+                }
             } catch {
-                if !Task.isCancelled { kernel.notice = "检查更新失败。\(error.localizedDescription)" }
+                if !Task.isCancelled { kernel.notice = L10n.t("kernel.notice.checkFailed", error.localizedDescription) }
             }
         }
     }
@@ -44,7 +47,7 @@ extension Client {
                     release = try await updater.latest()
                     try kernel.checked(release, force: true)
                     guard release.version == offered else {
-                        kernel.notice = "正式版已变化，请重新确认版本。"
+                        kernel.notice = L10n.t("kernel.notice.releaseChanged")
                         return
                     }
                 }
@@ -57,7 +60,7 @@ extension Client {
                 defer { kernel.discardUnused(candidate) }
                 try Task.checkCancellation()
                 guard !busy else {
-                    kernel.notice = "下载期间有其他操作正在进行，请稍后重试。"
+                    kernel.notice = L10n.t("kernel.notice.busyDuringDownload")
                     return
                 }
                 if !hasUnselectedProfiles {
@@ -67,12 +70,15 @@ extension Client {
                 try Task.checkCancellation()
                 try kernel.stage(candidate)
                 kernelChoice = running && !busy && settingsVisible
-                kernel.notice = "已下载 \(candidate.version)，下次手动启动时应用。"
+                kernel.notice = L10n.t("kernel.notice.staged", candidate.version.description)
                 if !settingsVisible {
-                    toast("Mihomo \(candidate.version) 已就绪，可在设置中应用")
+                    toast(L10n.t("kernel.notice.readyToast", candidate.version.description))
                 }
             } catch {
-                kernel.notice = Task.isCancelled ? "已取消下载。" : "未更换内核。\(error.localizedDescription)"
+                kernel.notice =
+                    Task.isCancelled
+                    ? L10n.t("kernel.notice.downloadCancelled")
+                    : L10n.t("kernel.notice.notReplaced", error.localizedDescription)
             }
         }
     }
@@ -91,8 +97,8 @@ extension Client {
                 guard item.process === launch?.process, mode == outMode, probeTarget == target,
                     kernel.state.trial == nil, kernel.state.pending == nil
                 else { return }
-                kernel.notice = "本机内核正常，外网连接未确认。可在网络诊断中重试或手动回退。"
-                toast("外网连接未确认，已保留当前内核")
+                kernel.notice = L10n.t("kernel.notice.exitUnconfirmed")
+                toast(L10n.t("kernel.notice.exitUnconfirmedToast"))
             }
         }
     }
@@ -101,14 +107,14 @@ extension Client {
         guard !busy, !kernel.working else { return }
         do {
             try kernel.stage(item, rollback: true)
-            kernel.notice = "已选择 \(item.version)，下次手动启动时应用。"
+            kernel.notice = L10n.t("kernel.notice.rollbackSelected", item.version.description)
             kernelChoice = running && settingsVisible
         } catch { kernel.notice = error.localizedDescription }
     }
 
     func restartWithPendingKernel() {
         guard running, !busy else { return }
-        job("正在切换内核") { try await self.applyPendingKernel() }
+        job(L10n.t("kernel.job.switching")) { try await self.applyPendingKernel() }
     }
 
     // This is the only implicit entry point for a pending update. Internal
@@ -124,7 +130,7 @@ extension Client {
     func applyPendingKernel(observation: Duration = .seconds(10)) async throws {
         guard let candidate = kernel.state.pending, kernel.managed, kernel.state.trial == nil,
             trialProfile == nil, canSave, !hasUnselectedProfiles, running || !proxyEnabled
-        else { throw Problem("请先完成配置审查并核对系统代理状态。") }
+        else { throw Problem(L10n.t("activation.error.preflightRequired")) }
         let profile = active
         let original = launch?.process
         let origin = Adapter.current()
@@ -138,22 +144,22 @@ extension Client {
                 guard group.type == "Selector", let choice = group.now else { return nil }
                 return (group.name, choice)
             })
-        kernel.notice = "正在预检 Mihomo \(candidate.version)…"
+        kernel.notice = L10n.t("kernel.notice.preflighting", candidate.version.description)
         do {
             let file = try await kernel.store.verifiedURL(candidate)
             try await preflight(profile, executable: file.path)
         } catch {
             try kernel.cancelPending()
-            kernel.notice = "预检未通过，已保留原版本。\(error.localizedDescription)"
+            kernel.notice = L10n.t("kernel.notice.preflightFailed", error.localizedDescription)
             if !wasRunning { try await start() }
-            throw Problem(kernel.notice ?? "预检失败。")
+            throw Problem(kernel.notice ?? L10n.t("activation.error.preflightFailed"))
         }
         guard kernel.state.pending == candidate, profile == active, launch?.process === original,
             hadTunnel == tunnel.active, hadProxy == proxyEnabled, origin.sameNetwork(.current()),
             oldMode == mode, wasRunning == running, !hadTunnel || exclusions == tunnel.networks
         else {
-            kernel.notice = "网络或配置已变化，已推迟切换。"
-            throw Problem("请重新确认后再切换内核。")
+            kernel.notice = L10n.t("kernel.notice.deferredChanged")
+            throw Problem(L10n.t("activation.error.confirmKernelSwitch"))
         }
         let id = try kernel.beginTrial()
         var token = tunnel.previous
@@ -166,7 +172,7 @@ extension Client {
             if hadTunnel { await tunnel.finishRouting() }
             if wasRunning { forceStop() }
             stopped = true
-            kernel.notice = "正在试用 Mihomo \(candidate.version)…"
+            kernel.notice = L10n.t("kernel.notice.trying", candidate.version.description)
             if wasRunning {
                 try await startChecked(
                     mode: oldMode, selections: choices, proxyToken: token,
@@ -175,29 +181,31 @@ extension Client {
                 try await start()
             }
             guard let item = launch, KernelVersion(version) == candidate.version else {
-                throw Problem("控制器报告的内核版本不符。")
+                throw Problem(L10n.t("activation.error.versionMismatch"))
             }
             let deadline = ContinuousClock.now + observation
             repeat {
                 try await Task.sleep(for: .milliseconds(250))
                 guard item.process.isRunning, launch?.process === item.process else {
-                    throw Problem("试用内核意外退出。")
+                    throw Problem(L10n.t("activation.error.trialExited"))
                 }
             } while ContinuousClock.now < deadline
             let actual = try await item.checkReadiness()
             guard KernelVersion(actual) == candidate.version, launch?.process === item.process,
                 item.process.isRunning, hadTunnel == tunnel.active, hadProxy == proxyEnabled
             else {
-                throw Problem("内核控制器或接管状态异常。")
+                throw Problem(L10n.t("activation.error.controllerAbnormal"))
             }
             if hadProxy || hadTunnel {
-                guard origin.sameNetwork(.current()) else { throw Problem("网络已经变化，请核对接管状态。") }
+                guard origin.sameNetwork(.current()) else {
+                    throw Problem(L10n.t("activation.error.networkChangedCheckTakeover"))
+                }
                 try await TunnelVerification.assertProxy(port: hadProxy ? port : nil)
             }
             try kernel.finish(id, commit: true)
             startMonitor(item)
-            kernel.notice = "已启用 Mihomo \(candidate.version)。"
-            toast("内核已切换到 \(candidate.version)")
+            kernel.notice = L10n.t("kernel.notice.activated", candidate.version.description)
+            toast(L10n.t("kernel.notice.activatedToast", candidate.version.description))
             if active.revision != nil {
                 checkKernelExit(item)
             }
@@ -223,7 +231,7 @@ extension Client {
                 try kernel.finish(id, commit: false)
                 if stopped {
                     guard canRestore, origin.sameNetwork(.current()) else {
-                        throw Problem("网络或代理归属已变化，未改写网络设置。")
+                        throw Problem(L10n.t("activation.error.networkOrProxyOwnershipChanged"))
                     }
                     if wasRunning {
                         try await startChecked(
@@ -233,9 +241,9 @@ extension Client {
                         try await start()
                     }
                 }
-                kernel.notice = "切换未完成，已恢复原版本。\(cause)"
+                kernel.notice = L10n.t("kernel.notice.restoredPrevious", cause)
             } catch {
-                kernel.notice = "切换失败。\(cause) 恢复未完成。\(error.localizedDescription) 请检查系统代理和 TUN。"
+                kernel.notice = L10n.t("kernel.notice.restoreFailed", cause, error.localizedDescription)
             }
             throw Problem(kernel.notice ?? cause)
         }

@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import SwiftUI
 
 struct PendingVersions: View {
@@ -10,12 +11,17 @@ struct PendingVersions: View {
                 VStack(alignment: .leading, spacing: 9) {
                     Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text(
-                        "系统代理备份\(client.proxy.hasBackup ? "存在" : "未持有") · TUN \(client.tunnel.active ? "接管中" : "未接管")"
+                        L10n.t(
+                            "pending.recoveryStatus",
+                            client.proxy.hasBackup
+                                ? L10n.t("pending.proxyBackup.present") : L10n.t("pending.proxyBackup.none"),
+                            client.tunnel.active
+                                ? L10n.t("pending.tun.active") : L10n.t("pending.tun.inactive"))
                     )
                     if client.running {
-                        Button("复核当前出口") { client.recheck() }
+                        Button(L10n.t("pending.recheckExit")) { client.recheck() }
                     } else if let current = client.library.current {
-                        Button("重新检查") { client.activate(current) }
+                        Button(L10n.t("pending.recheck")) { client.activate(current) }
                     }
                 }
             }
@@ -23,9 +29,13 @@ struct PendingVersions: View {
         if !client.library.pending.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label("待处理 · \(client.library.pending.count)", systemImage: "tray.full").font(.headline)
+                    Label(L10n.t("pending.header", client.library.pending.count), systemImage: "tray.full")
+                        .font(.headline)
                     Spacer()
-                    Text(client.library.current == nil ? "尚未启用" : "不影响已选版本").foregroundStyle(.secondary)
+                    Text(
+                        client.library.current == nil
+                            ? L10n.t("pending.notActivated") : L10n.t("pending.doesNotAffectActive")
+                    ).foregroundStyle(.secondary)
                 }
                 ForEach(client.library.pending) { item in
                     let p = item.profile
@@ -33,29 +43,31 @@ struct PendingVersions: View {
                         HStack(spacing: 12) {
                             Symbol(item.needsSource ? "arrow.down.doc" : "doc.text.magnifyingglass", 34)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(p.name).font(.headline).lineLimit(1)
-                                Text(item.reason ?? "等待审查 · " + item.received.formatted()).font(.callout)
+                                Text(p.displayName).font(.headline).lineLimit(1)
+                                Text(item.reason ?? L10n.t("pending.awaitingReview", L10n.date(item.received)))
+                                    .font(.callout)
                                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
                             if item.needsSource {
                                 if let url = p.subscription {
-                                    Button("重新获取") { client.subscribe(url, replacing: p) }
+                                    Button(L10n.t("pending.refetch")) { client.subscribe(url, replacing: p) }
                                 } else {
-                                    Button("导入源文件") { client.chooseFile() }
+                                    Button(L10n.t("pending.importSource")) { client.chooseFile() }
                                 }
                             } else {
-                                Button("审查") { client.activate(p) }.buttonStyle(.borderedProminent)
+                                Button(L10n.t("profiles.action.review")) { client.activate(p) }
+                                    .buttonStyle(.borderedProminent)
                             }
                             Menu {
                                 if !item.needsSource {
-                                    Button("查看原文与编辑…") { client.composer = p }
+                                    Button(L10n.t("pending.menu.viewAndEdit")) { client.composer = p }
                                     if let url = p.subscription {
-                                        Button("重新获取") { client.subscribe(url, replacing: p) }.disabled(
-                                            client.library.full(p.id))
+                                        Button(L10n.t("pending.refetch")) { client.subscribe(url, replacing: p) }
+                                            .disabled(client.library.full(p.id))
                                     }
                                 }
-                                Button("放弃此版本…", role: .destructive) { discard = item }
+                                Button(L10n.t("pending.menu.discard"), role: .destructive) { discard = item }
                             } label: {
                                 Image(systemName: "ellipsis.circle")
                             }
@@ -65,13 +77,14 @@ struct PendingVersions: View {
                 }
             }.disabled(client.busy)
                 .alert(
-                    "放弃待处理的版本？", isPresented: Binding(get: { discard != nil }, set: { if !$0 { discard = nil } }),
+                    L10n.t("pending.discardAlert.title"),
+                    isPresented: Binding(get: { discard != nil }, set: { if !$0 { discard = nil } }),
                     presenting: discard
                 ) { item in
-                    Button("放弃", role: .destructive) { client.discard(item) }
-                    Button("取消", role: .cancel) {}
+                    Button(L10n.t("pending.discardAlert.action"), role: .destructive) { client.discard(item) }
+                    Button(L10n.t("common.cancel"), role: .cancel) {}
                 } message: { _ in
-                    Text("此版本将从新配置库移除，已验证版本不会改变。")
+                    Text(L10n.t("pending.discardAlert.message"))
                 }
         }
     }
@@ -117,7 +130,7 @@ struct ProfileReview: View {
                 node = saved
             }
             audit = plan
-        } catch { issue = (error as? Problem)?.message ?? "无法安全解析原文。" }
+        } catch { issue = (error as? Problem)?.message ?? L10n.t("review.parseFailed") }
     }
 
     var body: some View {
@@ -125,26 +138,29 @@ struct ProfileReview: View {
             HStack(spacing: 12) {
                 Symbol("doc.text.magnifyingglass", 42)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(profile.name).font(.title2.bold()).lineLimit(1)
+                    Text(profile.displayName).font(.title2.bold()).lineLimit(1)
                     Text(
-                        (profile.subscription == nil ? "本地配置" : "订阅") + " · " + profile.updated.formatted() + " · "
-                            + bytes(profile.yaml.utf8.count)
+                        (profile.subscription == nil
+                            ? L10n.t("profiles.kind.localFull") : L10n.t("profiles.kind.subscription"))
+                            + " · " + L10n.date(profile.updated) + " · " + bytes(profile.yaml.utf8.count)
                     )
                     .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if let audit {
                     Label(
-                        audit.blocked ? "存在冲突" : audit.needsConsent ? "需要授权" : "审查配置",
+                        audit.blocked
+                            ? L10n.t("review.badge.conflict")
+                            : audit.needsConsent ? L10n.t("review.badge.consent") : L10n.t("review.badge.ready"),
                         systemImage: audit.blocked ? "exclamationmark.triangle" : "shield"
                     )
                     .foregroundStyle(audit.blocked || audit.needsConsent ? Color.orange : Ink.blue)
                 }
             }
-            Picker("配置阶段", selection: $tab) {
-                Text("原文摘要").tag(0)
-                Text("生效配置").tag(1)
-                Text("实际验证").tag(2)
+            Picker(L10n.t("review.stage.label"), selection: $tab) {
+                Text(L10n.t("review.stage.source")).tag(0)
+                Text(L10n.t("review.stage.effective")).tag(1)
+                Text(L10n.t("review.stage.evidence")).tag(2)
             }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -155,12 +171,13 @@ struct ProfileReview: View {
                             evidence
                         } else {
                             if !changes.isEmpty {
-                                Text("与已验证版本相比 · " + changes.joined(separator: "、")).foregroundStyle(.secondary)
+                                Text(L10n.t("review.changesPrefix", L10n.listJoin(changes)))
+                                    .foregroundStyle(.secondary)
                             }
                             if tab == 1 {
-                                Text("以下为内核将收到的设置。原文保持不变，敏感值默认遮蔽。").foregroundStyle(.secondary)
+                                Text(L10n.t("review.effectiveNote")).foregroundStyle(.secondary)
                                 if let prior = old?.dnsAuthorization, prior != audit.listener {
-                                    Text("旧授权 \(prior.address) 不覆盖新解析策略，不能沿用。").foregroundStyle(.orange)
+                                    Text(L10n.t("review.staleDNSNote", prior.address)).foregroundStyle(.orange)
                                 }
                             }
                             rows(
@@ -176,58 +193,56 @@ struct ProfileReview: View {
             }.background(Ink.tone.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
             if let audit, audit.needsConsent, !audit.blocked, let dns = audit.listener {
                 Toggle(isOn: $consent) {
-                    Text("允许「\(profile.name)」在 \(dns.address) 提供本机 DNS").fontWeight(.medium)
-                    Text("同机应用可查询，局域网不可访问。同一来源且解析范围不变时沿用，停止内核后可撤销。")
+                    Text(L10n.t("review.consent.title", profile.displayName, dns.address)).fontWeight(.medium)
+                    Text(L10n.t("review.consent.note"))
                         .font(.callout).foregroundStyle(.secondary)
                 }.toggleStyle(.checkbox)
             }
             if audit?.blocked == false {
                 HStack {
-                    Picker("验证并使用", selection: $mode) {
-                        Text("规则").tag(Mode.rule)
-                        Text("全局").tag(Mode.global)
-                    }.pickerStyle(.segmented).frame(width: 185)
+                    Picker(L10n.t("review.mode.label"), selection: $mode) {
+                        Text(Mode.rule.title).tag(Mode.rule)
+                        Text(Mode.global.title).tag(Mode.global)
+                    }.pickerStyle(.segmented).frame(width: 225)
                     if mode == .global && !nodes.isEmpty {
-                        Picker("出口", selection: $node) {
-                            Text("选择节点").tag("")
+                        Picker(L10n.t("review.exit.label"), selection: $node) {
+                            Text(L10n.t("review.exit.chooseNode")).tag("")
                             ForEach(nodes, id: \.self) { Text($0).tag($0) }
                         }.frame(maxWidth: 285)
                     }
                 }
                 if mode == .global && !nodes.isEmpty && node.isEmpty {
-                    Text("请先选择一个全局出口节点，然后再启动验证。").font(.callout).foregroundStyle(.orange)
+                    Text(L10n.t("review.exit.selectGlobalPrompt")).font(.callout).foregroundStyle(.orange)
                 }
             }
-            Text(
-                client.running
-                    ? "应用将重启内核并中断连接。若验证失败将尝试恢复原版本，既有连接可能需要重新建立。" : "应用将启动内核并发起 HTTPS 验证。失败时停止试用，不会自动开启系统代理或 TUN。"
-            )
-            .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(client.running ? L10n.t("review.applyNote.running") : L10n.t("review.applyNote.stopped"))
+                .foregroundStyle(.secondary).font(.callout).fixedSize(horizontal: false, vertical: true)
             HStack {
                 if old?.dnsAuthorization != nil {
-                    Button("撤销监听授权…") { confirmRevoke = true }
-                        .disabled(client.running && client.active.id == profile.id).help("请先停止该配置的内核")
+                    Button(L10n.t("review.revokeDNS")) { confirmRevoke = true }
+                        .disabled(client.running && client.active.id == profile.id)
+                        .help(L10n.t("review.revokeDNSHelp"))
                 }
                 if client.running && client.active.revision == profile.revision {
-                    Button("复核当前出口") {
+                    Button(L10n.t("pending.recheckExit")) {
                         dismiss()
                         client.recheck()
                     }
                 }
                 Spacer()
-                Button("稍后处理") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(client.running ? "立即应用并验证" : "启动并验证") {
+                Button(L10n.t("common.later")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(client.running ? L10n.t("review.applyNow") : L10n.t("review.startAndVerify")) {
                     client.apply(
                         profile, consent: consent ? audit?.listener : nil, mode: mode,
                         globalNode: mode == .global && !node.isEmpty ? node : nil)
                 }.buttonStyle(.borderedProminent).disabled(!ready)
             }.controlSize(.large)
-        }.padding(22).frame(width: 640, height: 610).task { await load() }
-            .alert("撤销这份配置的 DNS 授权？", isPresented: $confirmRevoke) {
-                Button("撤销", role: .destructive) { client.revoke(profile) }
-                Button("取消", role: .cancel) {}
+        }.padding(22).frame(width: 660, height: 620).task { await load() }
+            .alert(L10n.t("review.revokeAlert.title"), isPresented: $confirmRevoke) {
+                Button(L10n.t("review.revokeAlert.action"), role: .destructive) { client.revoke(profile) }
+                Button(L10n.t("common.cancel"), role: .cancel) {}
             } message: {
-                Text("保留所有原文。再次启用前需要重新授权和验证。")
+                Text(L10n.t("review.revokeAlert.message"))
             }
     }
 
@@ -240,7 +255,7 @@ struct ProfileReview: View {
                         width: 180, alignment: .leading)
                     Text(entry.detail).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Text(entry.kind.rawValue).font(.caption.bold())
+                    Text(entry.kind.title).font(.caption.bold())
                         .foregroundStyle(
                             entry.kind == .conflict || entry.kind == .review
                                 ? Color.orange : entry.kind == .original ? Color.secondary : Ink.blue)
@@ -251,13 +266,15 @@ struct ProfileReview: View {
 
     @ViewBuilder private var evidence: some View {
         if let id = profile.revision, let record = client.library.evidence[id] {
-            Text("上次通过 · " + record.when.formatted()).font(.headline)
+            Text(L10n.t("review.evidence.lastPassed", L10n.date(record.when))).font(.headline)
             if record.network != client.network.adapter.identity {
-                Text("网络已变化，历史结果不代表当前状态。").foregroundStyle(.orange)
+                Text(L10n.t("review.evidence.networkChanged")).foregroundStyle(.orange)
             }
             ForEach(record.checks, id: \.self) { Text($0).textSelection(.enabled) }
         } else {
-            ContentUnavailableView("尚未完成验证", systemImage: "network", description: Text("内核校验、端口就绪或单次测速不足以确认实际出口。"))
+            ContentUnavailableView(
+                L10n.t("review.evidence.noneTitle"), systemImage: "network",
+                description: Text(L10n.t("review.evidence.noneDescription")))
         }
     }
 }

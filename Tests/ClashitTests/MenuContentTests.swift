@@ -36,3 +36,44 @@ import Testing
     try client.stop()
     #expect(menuSize() == idle)
 }
+
+@MainActor @Test func settingsWindowLifecycleAndReveal() throws {
+    _ = NSApplication.shared
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = Client(directory: directory)
+
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable],
+        backing: .buffered,
+        defer: false)
+    window.isReleasedWhenClosed = false
+    window.isRestorable = true
+    window.collectionBehavior = [.fullScreenPrimary]
+
+    let anchor = SettingsWindowAnchor.Anchor()
+    anchor.client = client
+    window.contentView = anchor
+    anchor.attach(to: window)
+
+    #expect(!window.isRestorable)
+    #expect(!window.collectionBehavior.contains(.fullScreenPrimary))
+    #expect(window.standardWindowButton(.zoomButton)?.isEnabled == false)
+    #expect(client.settingsWindow === window)
+    #expect(client.settingsVisible)
+
+    client.kernelChoice = true
+    client.appUpdate.confirmInstall = true
+    window.close()
+    #expect(!client.settingsVisible)
+    #expect(!client.kernelChoice)
+    #expect(!client.appUpdate.confirmInstall)
+
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+    #expect(client.settingsVisible)
+
+    var opened = 0
+    client.revealSettings { opened += 1 }
+    #expect(opened == 1)
+}

@@ -22,7 +22,7 @@ if [[ "$(shasum -a 256 "$archive" | cut -d' ' -f1)" != "$sha" ]]; then
     exit 1
 fi
 gzip -dc "$archive" > "$tmp/mihomo"
-lipo -verify_arch "$arch" "$tmp/mihomo"
+lipo "$tmp/mihomo" -verify_arch "$arch"
 if [[ "$archive" == "$tmp/download" ]]; then mv "$archive" "$cache/$name"; fi
 install -m 755 "$tmp/mihomo" "$out/MacOS/mihomo"
 cp "$lock" Resources/Mihomo-LICENSE "$out/Resources/"

@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import ServiceManagement
 import SwiftUI
 
@@ -55,10 +56,10 @@ import SwiftUI
             return .terminateNow
         } catch {
             let alert = NSAlert()
-            alert.messageText = "未能恢复系统代理"
-            alert.informativeText = error.localizedDescription + " 退出后可能需要手动恢复网络设置。"
-            alert.addButton(withTitle: "取消")
-            alert.addButton(withTitle: "仍然退出")
+            alert.messageText = L10n.t("alert.quitProxyRestore.title")
+            alert.informativeText = L10n.t("alert.quitProxyRestore.message", error.localizedDescription)
+            alert.addButton(withTitle: L10n.t("common.cancel"))
+            alert.addButton(withTitle: L10n.t("alert.quitProxyRestore.quitAnyway"))
             if alert.runModal() == .alertSecondButtonReturn {
                 client.forceStop()
                 return .terminateNow
@@ -75,7 +76,7 @@ enum ClashitEntry {
         if args.dropFirst().first == "--tun-service" {
             if args.count == 3, ["verify", "verify-proxy"].contains(args[2]) {
                 guard isatty(STDIN_FILENO) == 1 else {
-                    print("网络验收需要在交互式终端中运行。")
+                    print(L10n.t("tun.cli.interactiveRequired"))
                     exit(64)
                 }
                 Task { @MainActor in
@@ -96,40 +97,111 @@ enum ClashitEntry {
     }
 }
 
+enum SceneID {
+    static let main = "main"
+    static let settings = "settings"
+}
+
+struct SettingsWindowAnchor: NSViewRepresentable {
+    let client: Client
+
+    final class Anchor: NSView {
+        weak var client: Client?
+        private weak var observedWindow: NSWindow?
+
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attach(to: window)
+        }
+
+        func attach(to window: NSWindow?) {
+            guard observedWindow !== window else { return }
+            if let old = observedWindow {
+                NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: old)
+                NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: old)
+            }
+            observedWindow = window
+            guard let window else { return }
+            window.isRestorable = false
+            window.collectionBehavior.remove(.fullScreenPrimary)
+            window.collectionBehavior.insert(.fullScreenAuxiliary)
+            window.standardWindowButton(.zoomButton)?.isEnabled = false
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowWillClose), name: NSWindow.willCloseNotification, object: window)
+            client?.markSettingsOpened(window: window)
+        }
+
+        @objc private func windowDidBecomeKey(_ notification: Notification) {
+            client?.markSettingsOpened(window: observedWindow)
+        }
+
+        @objc private func windowWillClose(_ notification: Notification) {
+            client?.markSettingsClosed()
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.client = client
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.client = client
+        view.attach(to: view.window)
+    }
+}
+
 struct ClashitCommands: Commands {
     let client: Client
     @Environment(\.openWindow) private var openWindow
 
     private func revealMain() {
         client.ensureRegularActivationPolicy()
-        openWindow(id: "main")
+        openWindow(id: SceneID.main)
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func revealSettings() {
+        client.revealSettings { openWindow(id: SceneID.settings) }
+    }
+
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button(L10n.t("common.settingsEllipsis")) {
+                revealSettings()
+            }
+            .keyboardShortcut(",")
+        }
         CommandGroup(replacing: .newItem) {
-            Button("导入配置文件…") {
+            Button(L10n.t("command.importProfile")) {
                 revealMain()
                 client.chooseFile()
             }
             .keyboardShortcut("o").disabled(client.busy)
         }
         CommandGroup(after: .sidebar) {
-            Button("切换边栏") {
+            Button(L10n.t("sidebar.toggle")) {
                 revealMain()
                 client.compactSidebar.toggle()
             }.keyboardShortcut("s", modifiers: [.control, .command])
         }
-        CommandMenu("Clashit 操作") {
-            Button(client.running ? "停止内核" : "启动内核") { client.toggle() }.keyboardShortcut("r").disabled(
-                client.busy || !client.canSave)
-            Button("快速操作…") {
+        CommandMenu(L10n.t("command.menuTitle")) {
+            Button(client.running ? L10n.t("command.stopCore") : L10n.t("command.startCore")) { client.toggle() }
+                .keyboardShortcut("r").disabled(client.busy || !client.canSave)
+            Button(L10n.t("command.quickActions")) {
                 revealMain()
                 client.palette = true
             }.keyboardShortcut("k")
             Divider()
             ForEach(Array(Page.allCases.enumerated()), id: \.offset) { index, page in
-                Button(page.rawValue) {
+                Button(page.title) {
                     client.page = page
                     revealMain()
                 }
@@ -142,43 +214,49 @@ struct ClashitCommands: Commands {
 struct ClashitApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     var client: Client { delegate.client }
+    private var localization: Localization { Localization.shared }
 
     var body: some Scene {
-        Window("Clashit", id: "main") {
-            MainView(client: client).preferredColorScheme(client.appearance.scheme)
+        Window("Clashit", id: SceneID.main) {
+            MainView(client: client)
+                .preferredColorScheme(client.appearance.scheme)
+                .environment(\.locale, localization.locale)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1030, height: 705)
         .commands { ClashitCommands(client: client) }
 
         MenuBarExtra {
-            MenuContent(client: client).preferredColorScheme(client.appearance.scheme)
+            MenuContent(client: client)
+                .preferredColorScheme(client.appearance.scheme)
+                .environment(\.locale, localization.locale)
         } label: {
             if client.showRate {
                 let down = rate(client.network.selected.points.last?.down ?? 0)
                 let up = rate(client.network.selected.points.last?.up ?? 0)
                 Text("↓ \(down)  ↑ \(up)")
                     .monospacedDigit()
-                    .accessibilityLabel("Clashit · \(client.state) · 下载 \(down) · 上传 \(up)")
+                    .accessibilityLabel(L10n.t("menubar.accessibility.rate", client.state, down, up))
             } else {
                 Image(nsImage: client.running ? StatusMark.active : StatusMark.idle)
                     .renderingMode(.template)
-                    .accessibilityLabel("Clashit · " + client.state)
+                    .accessibilityLabel(L10n.t("menubar.accessibility.idle", client.state))
             }
         }
 
         .menuBarExtraStyle(.window)
 
-        Settings {
+        Window(L10n.t("common.settings"), id: SceneID.settings) {
             Preferences(client: client)
                 .preferredColorScheme(client.appearance.scheme)
-                .onAppear { client.settingsVisible = true }
-                .onDisappear {
-                    client.settingsVisible = false
-                    client.kernelChoice = false
-                    client.appUpdate.confirmInstall = false
-                }
+                .environment(\.locale, localization.locale)
+                .navigationTitle(L10n.t("common.settings"))
+                .background(SettingsWindowAnchor(client: client).allowsHitTesting(false))
+                .onAppear { client.markSettingsOpened() }
+                .onDisappear { client.markSettingsClosed() }
         }
+        .defaultSize(width: 560, height: 720)
+        .windowResizability(.contentMinSize)
     }
 }
 
@@ -188,16 +266,29 @@ struct Preferences: View {
     var body: some View {
         @Bindable var appUpdate = client.appUpdate
         Form {
-            Section("外观") {
+            Section(L10n.t("settings.appearanceLanguage.section")) {
                 ThemePicker()
-                Picker("窗口主题", selection: $client.appearance) {
-                    ForEach(Appearance.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+                Picker(L10n.t("settings.appearance.windowTheme"), selection: $client.appearance) {
+                    ForEach(Appearance.allCases, id: \.self) { item in Text(item.title).tag(item) }
                 }.pickerStyle(.segmented)
+                Picker(
+                    L10n.t("settings.language.label"),
+                    selection: Binding(
+                        get: { Localization.shared.selection },
+                        set: { Localization.shared.selection = $0 }
+                    )
+                ) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.nativeTitle).tag(lang)
+                    }
+                }
+                Text(L10n.t("settings.language.restartNote"))
+                    .font(.callout).foregroundStyle(.secondary)
             }
-            Section("启动与常驻") {
+            Section(L10n.t("settings.startup.section")) {
                 HStack {
                     Toggle(
-                        "开机时自动启动 Clashit",
+                        L10n.t("settings.startup.launchAtLogin"),
                         isOn: Binding(
                             get: { client.loginItem.enabled },
                             set: { client.loginItem.setEnabled($0) }
@@ -206,75 +297,86 @@ struct Preferences: View {
                     Spacer()
                     Text(client.loginItem.summary).foregroundStyle(.secondary)
                     if client.loginItem.requiresApproval {
-                        Button("前往授权") { SMAppService.openSystemSettingsLoginItems() }
+                        Button(L10n.t("settings.startup.approveButton")) {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
                     }
                 }
                 if let err = client.loginItem.error {
                     Text(err).font(.callout).foregroundStyle(.orange)
                 }
-                Toggle("启动时自动拉起内核并恢复接管", isOn: $client.autoStartOnLaunch)
-                Text("将自动恢复上次方式（\(client.lastTakeover.title)）。若上次异常退出留下未恢复代理或待审查配置，将自动跳过以保证安全。")
+                Toggle(L10n.t("settings.startup.autoStart"), isOn: $client.autoStartOnLaunch)
+                Text(L10n.t("settings.startup.autoStartNote", client.lastTakeover.title))
                     .font(.callout).foregroundStyle(.secondary)
-                Toggle("关闭主窗口时隐藏 Dock 图标", isOn: $client.hideDockWhenClosed)
-                Text("仅保留顶部菜单栏图标，打开主窗口或设置时自动恢复。").font(.callout).foregroundStyle(.secondary)
+                Toggle(L10n.t("settings.startup.hideDock"), isOn: $client.hideDockWhenClosed)
+                Text(L10n.t("settings.startup.hideDockNote")).font(.callout).foregroundStyle(.secondary)
             }
-            Section("菜单栏") {
-                Toggle("显示实时上下行速率", isOn: $client.showRate)
-                Text("跟随概览中选择的数据源。").font(.callout).foregroundStyle(.secondary)
+            Section(L10n.t("settings.menubar.section")) {
+                Toggle(L10n.t("settings.menubar.showRate"), isOn: $client.showRate)
+                Text(L10n.t("settings.menubar.showRateNote")).font(.callout).foregroundStyle(.secondary)
             }
-            Section("系统代理") {
+            Section(L10n.t("settings.proxy.section")) {
                 TextField(
-                    "绕过列表",
+                    L10n.t("settings.proxy.bypassLabel"),
                     text: $client.proxyBypass,
                     prompt: Text("127.0.0.1, localhost, *.local, 192.168.0.0/16")
                 ).disabled(client.proxyEnabled || client.busy)
                 HStack {
-                    Button("填入推荐绕过项") {
+                    Button(L10n.t("settings.proxy.fillDefault")) {
                         client.proxyBypass = SystemProxy.defaultBypassList.joined(separator: ", ")
                     }
-                    Button("沿用系统默认") {
+                    Button(L10n.t("settings.proxy.useSystemDefault")) {
                         client.proxyBypass = ""
                     }
                 }.disabled(client.proxyEnabled || client.busy)
-                Text("多个域名或网段用逗号分隔。留空时沿用 macOS 原有代理例外；关闭系统代理时自动还原。").font(.callout).foregroundStyle(.secondary)
+                Text(L10n.t("settings.proxy.bypassNote")).font(.callout).foregroundStyle(.secondary)
             }
             TunnelSettings(client: client)
             KernelSettingsView(client: client)
-            Section("关于与更新") {
-                LabeledContent("当前版本") {
+            Section(L10n.t("appUpdate.section")) {
+                LabeledContent(L10n.t("appUpdate.currentVersion")) {
                     Text("Clashit \(appUpdate.currentVersionString) (Build \(appUpdate.buildNumber)) · \(AppUpdater.arch)")
                         .textSelection(.enabled)
                 }
-                Toggle("每 24 小时检查应用正式版更新", isOn: $appUpdate.autoCheck)
+                Toggle(L10n.t("appUpdate.autoCheck"), isOn: $appUpdate.autoCheck)
                 if let progress = appUpdate.progress {
                     HStack {
-                        Text(progress >= 1 ? "正在校验与解压…" : "下载中 \(Int(progress * 100))%")
+                        Text(
+                            progress >= 1
+                                ? L10n.t("appUpdate.verifyingAndExtracting")
+                                : L10n.t("appUpdate.downloading", Int(progress * 100)))
                         ProgressView(value: progress)
-                        Button("取消") { appUpdate.cancel() }
+                        Button(L10n.t("common.cancel")) { appUpdate.cancel() }
                     }
                 } else if let staged = appUpdate.staged {
                     HStack {
-                        Text("已就绪 · Clashit \(staged.release.version.description)").foregroundStyle(Ink.green)
+                        Text(L10n.t("appUpdate.ready", staged.release.version.description)).foregroundStyle(Ink.green)
                         Spacer()
-                        Button("立即重启并更新") { appUpdate.confirmInstall = true }
+                        Button(L10n.t("appUpdate.restartAndUpdate")) { appUpdate.confirmInstall = true }
                             .buttonStyle(.borderedProminent).disabled(client.busy)
-                        Button("取消") { appUpdate.discardStaged() }.disabled(client.busy)
+                        Button(L10n.t("common.cancel")) { appUpdate.discardStaged() }.disabled(client.busy)
                     }
                 } else {
                     HStack {
                         if let release = appUpdate.available {
-                            Text("新版本 \(release.version.description)").foregroundStyle(Ink.blue)
+                            Text(L10n.t("appUpdate.newVersion", release.version.description)).foregroundStyle(Ink.blue)
                             if release.asset != nil {
-                                Button("一键下载并更新") { client.downloadAppUpdate() }
+                                Button(L10n.t("appUpdate.downloadAndUpdate")) { client.downloadAppUpdate() }
                                     .buttonStyle(.borderedProminent).disabled(client.busy)
                             }
-                            Button("发布页") { NSWorkspace.shared.open(release.pageURL) }
+                            Button(L10n.t("appUpdate.releasePage")) { NSWorkspace.shared.open(release.pageURL) }
                         } else if let last = appUpdate.lastCheckedAt {
-                            Text("上次检查 \(last.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text(
+                                L10n.t(
+                                    "kernel.settings.lastChecked",
+                                    L10n.date(last, date: .abbreviated, time: .shortened))
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button(appUpdate.checking ? "正在检查…" : "检查更新") {
+                        Button(
+                            appUpdate.checking ? L10n.t("kernel.settings.checking") : L10n.t("kernel.settings.checkNow")
+                        ) {
                             appUpdate.check(force: true)
                         }.disabled(appUpdate.working || client.busy)
                     }
@@ -288,26 +390,26 @@ struct Preferences: View {
                 }
             }
             .confirmationDialog(
-                "立即安装 Clashit \(appUpdate.staged?.release.version.description ?? "") 并重启？",
+                L10n.t("appUpdate.confirm.title", appUpdate.staged?.release.version.description ?? ""),
                 isPresented: $appUpdate.confirmInstall,
                 titleVisibility: .visible
             ) {
-                Button("停止内核并更新重启") { client.installStagedAppUpdate() }
-                Button("稍后再说", role: .cancel) {}
+                Button(L10n.t("appUpdate.confirm.action")) { client.installStagedAppUpdate() }
+                Button(L10n.t("appUpdate.confirm.later"), role: .cancel) {}
             } message: {
                 Text(
                     appUpdate.isAdHocSigned
-                        ? "更新过程将停止当前内核、恢复系统代理并释放 TUN 路由。由于当前为临时签名构建，重启后 macOS 可能会再次提示钥匙串访问或 TUN 后台服务授权。"
-                        : "更新过程将停止当前内核、恢复系统代理并释放 TUN 路由，随后自动替换为新版本并重启。"
+                        ? L10n.t("appUpdate.confirm.messageAdHoc")
+                        : L10n.t("appUpdate.confirm.messageSigned")
                 )
             }
             Section {
-                Text("只监听 127.0.0.1。停止内核后可以修改路径和端口。开启系统代理会更改当前网络的 HTTP、HTTPS 和 SOCKS 设置，停止或退出时会尝试恢复。")
+                Text(L10n.t("settings.footerNote"))
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped).tint(Ink.blue)
-        .frame(minWidth: 520, idealWidth: 520, minHeight: 620, idealHeight: 700)
+        .frame(minWidth: 560, idealWidth: 560, minHeight: 620, idealHeight: 720)
         .onAppear { client.loginItem.refresh() }
         .onChange(of: phase) { client.loginItem.refresh() }
     }
@@ -331,7 +433,7 @@ struct MainView: View {
             }
             .overlay {
                 if targeted {
-                    Label("松开以导入 YAML 配置", systemImage: "arrow.down.doc")
+                    Label(L10n.t("drop.importYAML"), systemImage: "arrow.down.doc")
                         .font(.title2).padding(30).background(
                             .regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
@@ -363,7 +465,7 @@ struct MainView: View {
                     },
                     set: { if !$0 { client.message = nil } })
             ) {
-                Button("好", role: .cancel) {}
+                Button(L10n.t("common.ok"), role: .cancel) {}
             } message: {
                 Text(client.message ?? "")
             }
@@ -387,11 +489,11 @@ struct CommandsPanel: View {
         }
     }
     var commands: [Command] {
-        var actions = Page.allCases.map { page in Command(page.rawValue, page.symbol) { client.page = page } }
+        var actions = Page.allCases.map { page in Command(page.title, page.symbol) { client.page = page } }
         actions += [
-            Command(client.running ? "停止内核" : "启动内核", "power", client.toggle),
-            Command("添加订阅", "link") { client.showSubscription = true },
-            Command("复制终端代理命令", "terminal") {
+            Command(client.running ? L10n.t("command.stopCore") : L10n.t("command.startCore"), "power", client.toggle),
+            Command(L10n.t("command.addSubscription"), "link") { client.showSubscription = true },
+            Command(L10n.t("command.copyShellProxy"), "terminal") {
                 client.copy(
                     "export http_proxy=http://127.0.0.1:\(client.port) https_proxy=http://127.0.0.1:\(client.port) all_proxy=socks5h://127.0.0.1:\(client.port)"
                 )
@@ -399,7 +501,7 @@ struct CommandsPanel: View {
         ]
         if client.running {
             actions += Mode.allCases.map { mode in
-                Command("切换至" + mode.title + "模式", "arrow.triangle.branch") { client.setMode(mode) }
+                Command(L10n.t("command.switchMode", mode.title), "arrow.triangle.branch") { client.setMode(mode) }
             }
             for group in client.groups where group.type == "Selector" {
                 actions += (group.all ?? []).map { name in
@@ -424,7 +526,7 @@ struct CommandsPanel: View {
         VStack(spacing: 4) {
             HStack {
                 Image(systemName: "magnifyingglass")
-                TextField("搜索页面、操作和节点…", text: $input).textFieldStyle(.plain)
+                TextField(L10n.t("palette.searchPlaceholder"), text: $input).textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit { if items.indices.contains(index) { execute(items[index]) } }
                     .onKeyPress(.downArrow) {
@@ -437,7 +539,7 @@ struct CommandsPanel: View {
                     }
             }.font(.title3).padding(12)
             Divider()
-            if items.isEmpty { Text("没有匹配的操作").foregroundStyle(.secondary).padding() }
+            if items.isEmpty { Text(L10n.t("palette.empty")).foregroundStyle(.secondary).padding() }
             ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                 Button {
                     execute(item)

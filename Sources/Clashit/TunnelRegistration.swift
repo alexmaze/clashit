@@ -1,4 +1,5 @@
 import ClashCore
+import ClashL10n
 import Foundation
 import ServiceManagement
 import TunnelKit
@@ -11,11 +12,11 @@ enum TunnelRegistration {
 
     static func describe(_ status: Status) -> String {
         switch status {
-        case .enabled: return "已授权"
-        case .requiresApproval: return "等待系统批准"
-        case .notRegistered: return "尚未注册"
-        case .notFound: return "未找到注册记录"
-        @unknown default: return "未知状态 \(status.rawValue)"
+        case .enabled: return L10n.t("tun.status.enabled")
+        case .requiresApproval: return L10n.t("tun.status.requiresApproval")
+        case .notRegistered: return L10n.t("tun.status.notRegistered")
+        case .notFound: return L10n.t("tun.status.notFound")
+        @unknown default: return L10n.t("tun.status.unknown", status.rawValue)
         }
     }
 
@@ -27,10 +28,10 @@ enum TunnelRegistration {
             plist["Label"] as? String == TunnelService.name,
             plist["BundleProgram"] as? String == "Contents/MacOS/ClashitTunnel",
             (plist["MachServices"] as? [String: Bool])?[TunnelService.name] == true
-        else { throw Problem("应用包内的 TUN 服务描述文件缺失或无效。请重新安装完整的 Clashit.app。") }
+        else { throw Problem(L10n.t("error.tunnel.plistInvalid")) }
         let helper = contents.appendingPathComponent("MacOS/ClashitTunnel")
         guard FileManager.default.isExecutableFile(atPath: helper.path) else {
-            throw Problem("应用包中找不到可执行的 ClashitTunnel。请重新安装完整的 Clashit.app。")
+            throw Problem(L10n.t("error.tunnel.helperMissing"))
         }
     }
 
@@ -43,18 +44,21 @@ enum TunnelRegistration {
         if ["SMAppServiceErrorDomain", "kSMErrorDomainFramework"].contains(error.domain) {
             switch error.code {
             case Int(EPERM), kSMErrorAuthorizationFailure:
-                tip = "系统未允许注册辅助服务。请在「登录项与扩展」中允许 Clashit 后重试。"
-            case kSMErrorInvalidSignature: tip = "macOS 拒绝了应用签名。"
+                tip = L10n.t("error.tunnel.sm.authFailure")
+            case kSMErrorInvalidSignature: tip = L10n.t("error.tunnel.sm.invalidSignature")
             case kSMErrorLaunchDeniedByUser, kSMErrorJobMustBeEnabled:
-                tip = "请在系统设置的「登录项与扩展」中允许 Clashit。"
-            case kSMErrorJobPlistNotFound, kSMErrorInvalidPlist: tip = "请检查应用内的辅助服务描述文件。"
-            case kSMErrorAlreadyRegistered: tip = "系统已有注册记录，请检查是否同时安装了其他版本。"
+                tip = L10n.t("error.tunnel.sm.deniedByUser")
+            case kSMErrorJobPlistNotFound, kSMErrorInvalidPlist: tip = L10n.t("error.tunnel.sm.invalidPlist")
+            case kSMErrorAlreadyRegistered: tip = L10n.t("error.tunnel.sm.alreadyRegistered")
             default: tip = ""
             }
         } else {
             tip = ""
         }
-        return "\(tip)\(error.localizedDescription)（\(parts.joined(separator: " / "))）"
+        let codeList = parts.joined(separator: " / ")
+        return Localization.shared.isChinese
+            ? "\(tip)\(error.localizedDescription)（\(codeList)）"
+            : "\(tip)\(error.localizedDescription) (\(codeList))"
     }
 
     /// A fresh installation can return .notFound even with a valid embedded daemon.
@@ -64,7 +68,7 @@ enum TunnelRegistration {
         switch before {
         case .enabled, .requiresApproval: return before
         case .notRegistered, .notFound: break
-        @unknown default: throw Problem("无法识别 TUN 服务状态（\(before.rawValue)）。")
+        @unknown default: throw Problem(L10n.t("error.tunnel.unknownStatus", before.rawValue))
         }
         guard confirm() else { throw CancellationError() }
         do {
@@ -78,12 +82,11 @@ enum TunnelRegistration {
             {
                 return after
             }
-            throw Problem("TUN 服务注册失败。\(detail(ns))")
+            throw Problem(L10n.t("error.tunnel.registerFailed", detail(ns)))
         }
         let after = status()
         guard after == .enabled || after == .requiresApproval else {
-            throw Problem(
-                "已请求注册，但系统仍显示「\(describe(after))」（SMAppService.status \(after.rawValue)）。请确认打开的是「应用程序」中的 Clashit。")
+            throw Problem(L10n.t("error.tunnel.stillUnregistered", describe(after), after.rawValue))
         }
         return after
     }

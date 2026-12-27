@@ -15,20 +15,27 @@ let testSettings: [SwiftSetting] =
 
 let package = Package(
     name: "Clashit",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams.git", exact: "6.4.1")
     ],
     targets: [
+        .target(name: "ClashL10n", resources: [.process("Resources")]),
         .target(name: "ProcessSupport"),
-        .target(name: "ClashCore", dependencies: ["Yams", "ProcessSupport"]),
-        .target(name: "TunnelKit"),
+        .target(name: "ClashCore", dependencies: ["Yams", "ProcessSupport", "ClashL10n"]),
+        .target(name: "TunnelKit", dependencies: ["ClashL10n"]),
         .target(name: "TunDevice"),
-        .executableTarget(name: "ClashitTunnel", dependencies: ["TunnelKit", "TunDevice", "ProcessSupport"]),
-        .executableTarget(name: "Clashit", dependencies: ["ClashCore", "TunnelKit", "ProcessSupport"]),
-        .testTarget(name: "ClashCoreTests", dependencies: ["ClashCore", "ProcessSupport"], swiftSettings: testSettings),
+        .executableTarget(
+            name: "ClashitTunnel", dependencies: ["TunnelKit", "TunDevice", "ProcessSupport", "ClashL10n"]),
+        .executableTarget(
+            name: "Clashit", dependencies: ["ClashCore", "TunnelKit", "ProcessSupport", "ClashL10n"]),
         .testTarget(
-            name: "ClashitTests", dependencies: ["Clashit", "ClashCore", "TunnelKit"], swiftSettings: testSettings),
+            name: "ClashCoreTests", dependencies: ["ClashCore", "ProcessSupport", "ClashL10n"],
+            swiftSettings: testSettings),
+        .testTarget(
+            name: "ClashitTests", dependencies: ["Clashit", "ClashCore", "TunnelKit", "ClashL10n"],
+            swiftSettings: testSettings),
     ],
     swiftLanguageModes: [.v6]
 )

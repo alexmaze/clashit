@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 
 public struct Proxy: Decodable, Sendable, Identifiable {
@@ -45,11 +46,11 @@ public enum LogLevel: String, CaseIterable, Sendable {
     case silent, error, warning, info, debug
     public var title: String {
         switch self {
-        case .silent: "静默"
-        case .error: "错误"
-        case .warning: "警告"
-        case .info: "信息"
-        case .debug: "调试"
+        case .silent: L10n.t("logLevel.silent")
+        case .error: L10n.t("logLevel.error")
+        case .warning: L10n.t("logLevel.warning")
+        case .info: L10n.t("logLevel.info")
+        case .debug: L10n.t("logLevel.debug")
         }
     }
 }
@@ -58,9 +59,9 @@ public enum Mode: String, CaseIterable, Sendable {
     case rule, global, direct
     public var title: String {
         switch self {
-        case .rule: "规则"
-        case .global: "全局"
-        case .direct: "直连"
+        case .rule: L10n.t("mode.rule")
+        case .global: L10n.t("mode.global")
+        case .direct: L10n.t("mode.direct")
         }
     }
 }
@@ -88,7 +89,9 @@ public struct Controller: Sendable {
         async throws
         -> Data
     {
-        guard let url = URL(string: path, relativeTo: base) else { throw Problem("无效的控制地址。") }
+        guard let url = URL(string: path, relativeTo: base) else {
+            throw Problem(L10n.t("error.controller.invalidURL"))
+        }
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.httpMethod = method
@@ -102,7 +105,8 @@ public struct Controller: Sendable {
             struct Failure: Decodable, Sendable { let message: String }
             throw APIError(
                 status: (response as? HTTPURLResponse)?.statusCode ?? 0,
-                detail: (try? JSONDecoder().decode(Failure.self, from: data))?.message ?? "Mihomo 请求失败。")
+                detail: (try? JSONDecoder().decode(Failure.self, from: data))?.message
+                    ?? L10n.t("error.controller.requestFailed"))
         }
         return data
     }
@@ -116,7 +120,7 @@ public struct Controller: Sendable {
 
     func validatedSegment(_ name: String) throws -> String {
         guard !name.isEmpty, name != ".", name != ".." else {
-            throw Problem("无效的目标名称。")
+            throw Problem(L10n.t("error.controller.invalidTarget"))
         }
         return segment(name)
     }

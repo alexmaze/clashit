@@ -1,3 +1,4 @@
+import ClashL10n
 import Foundation
 import Network
 import ProcessSupport
@@ -17,29 +18,44 @@ public struct ProbeTarget: Equatable, Sendable {
         guard let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),
             ["https", "http"].contains(url.scheme?.lowercased()), url.host?.isEmpty == false,
             url.user == nil, url.password == nil, url.fragment == nil, (1...30).contains(seconds)
-        else { throw Problem("请填写不含账号和密码的 HTTP 或 HTTPS 地址，超时范围 1–30 秒。") }
+        else { throw Problem(L10n.t("error.probe.invalidTarget")) }
         self.url = url
         milliseconds = seconds * 1000
     }
 }
 
 public enum ProbeFailure: String, LocalizedError, Sendable {
-    case dns = "节点 DNS 失败"
-    case resolve = "域名解析失败"
-    case timeout = "超时"
-    case connection = "连接失败"
-    case handshake = "握手失败"
-    case reality = "REALITY 验证失败"
-    case refused = "连接被拒绝"
-    case reset = "连接中断"
-    case response = "测试站响应异常"
-    case control = "控制器未响应"
-    case unknown = "测速失败"
+    case dns
+    case resolve
+    case timeout
+    case connection
+    case handshake
+    case reality
+    case refused
+    case reset
+    case response
+    case control
+    case unknown
+    public var title: String {
+        switch self {
+        case .dns: L10n.t("probe.dns")
+        case .resolve: L10n.t("probe.resolve")
+        case .timeout: L10n.t("probe.timeout")
+        case .connection: L10n.t("probe.connection")
+        case .handshake: L10n.t("probe.handshake")
+        case .reality: L10n.t("probe.reality")
+        case .refused: L10n.t("probe.refused")
+        case .reset: L10n.t("probe.reset")
+        case .response: L10n.t("probe.response")
+        case .control: L10n.t("probe.control")
+        case .unknown: L10n.t("probe.unknown")
+        }
+    }
     public var errorDescription: String? {
         if self == .reality {
-            return "节点的 REALITY 握手验证失败。请更新订阅，核对服务器名称（SNI）、公钥和 Short ID 是否与服务端一致。已保留原 DNS 设置。"
+            return L10n.t("probe.realityDetail")
         }
-        return rawValue
+        return title
     }
     public static func classify(_ error: Error) -> Self {
         if let failure = error as? Self { return failure }
@@ -93,7 +109,9 @@ extension Controller {
     }
 
     public func update(_ kind: Provider.Kind, name: String, health: Bool = false) async throws {
-        guard !health || kind == .proxies, !["", ".", ".."].contains(name) else { throw Problem("无效的集合。") }
+        guard !health || kind == .proxies, !["", ".", ".."].contains(name) else {
+            throw Problem(L10n.t("error.provider.invalid"))
+        }
         let path = "/providers/\(kind.rawValue)/\(segment(name))"
         _ = try await request(path + (health ? "/healthcheck" : ""), health ? "GET" : "PUT", timeout: 90)
     }
@@ -109,7 +127,7 @@ extension Controller {
         }
         let data = try await request("/dns/query?name=\(segment(host))&type=\(ipv6 ? "AAAA" : "A")")
         let result = try JSONDecoder().decode(Response.self, from: data)
-        guard result.Status == 0 else { throw Problem("DNS 响应码 \(result.Status)") }
+        guard result.Status == 0 else { throw Problem(L10n.t("error.dns.responseCode", result.Status)) }
         return (result.Answer ?? []).filter { $0.type == (ipv6 ? 28 : 1) }.map(\.data)
     }
 
@@ -150,7 +168,8 @@ public struct OfflineProfile: Sendable {
             guard let name = node["name"]?.string else { return nil }
             let all = node["include-all"]?.bool == true
             return Group(
-                name: name, type: node["type"]?.string ?? "策略组", members: values(node["proxies"]),
+                name: name, type: node["type"]?.string ?? L10n.t("offline.groupType.default"),
+                members: values(node["proxies"]),
                 providers: all || node["include-all-providers"]?.bool == true ? providers : values(node["use"]))
         }
         priorityCount = profile.overrides?.count ?? 0
@@ -200,10 +219,12 @@ public enum DNSRepair {
     }
     public static func verify(profile: Profile, path: String, node: String, target: ProbeTarget) async throws -> Int
     {
-        guard target.url.scheme?.lowercased() == "https" else { throw Problem("验证修复需要 HTTPS 测速地址。") }
+        guard target.url.scheme?.lowercased() == "https" else {
+            throw Problem(L10n.t("error.dnsRepair.httpsRequired"))
+        }
         let config = try OfflineProfile(profile)
         guard let host = config.servers[node], !host.isEmpty else {
-            throw Problem("配置中找不到该节点的服务器地址。请在代理集合中执行健康检查。")
+            throw Problem(L10n.t("error.dnsRepair.serverMissing"))
         }
         let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -220,18 +241,20 @@ public enum DNSRepair {
             guard let proxy = proxies[node], proxy.all == nil,
                 !["direct", "reject", "rejectdrop", "pass"].contains(proxy.type.lowercased())
             else {
-                throw Problem("请从策略组选择一个可用的代理节点进行验证。")
+                throw Problem(L10n.t("error.dnsRepair.selectProxy"))
             }
             try await engine.api.changeMode(.global)
             try await engine.api.select(group: "GLOBAL", name: node)
-            guard try await engine.api.proxies()["GLOBAL"]?.now == node else { throw Problem("无法固定测试节点。") }
+            guard try await engine.api.proxies()["GLOBAL"]?.now == node else {
+                throw Problem(L10n.t("error.dnsRepair.pinFailed"))
+            }
         }
         try await pin()
         let result = await engine.api.measure(node, target: target)
         let stable = try await stableHTTPS { try await https(port: port, target: target) }
         if !stable, evidence.contains(host) { throw ProbeFailure.dns }
         if !stable, let reason = evidence.reason { throw reason }
-        guard stable else { throw Problem("独立 HTTPS 验证未通过。") }
+        guard stable else { throw Problem(L10n.t("error.dnsRepair.httpsFailed")) }
         return try result.get()
     }
     static func stableHTTPS(_ check: () async throws -> Bool) async throws -> Bool {
