@@ -18,8 +18,6 @@ jobs:
   release:
     name: Build & Publish Release (macOS arm64)
     runs-on: macos-15
-    env:
-      KEYCHAIN_PATH: ${{ runner.temp }}/clashit-signing.keychain-db
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -62,15 +60,16 @@ jobs:
         run: |
           if [[ -n "$APPLE_CERTIFICATE_P12" && -n "$APPLE_CERTIFICATE_PASSWORD" && -n "$APPLE_SIGN_IDENTITY" ]]; then
             echo "Developer ID secrets detected; importing signing certificate."
+            keychain_path="${RUNNER_TEMP}/clashit-signing.keychain-db"
             keychain_pass="$(uuidgen)"
             cert_file="${RUNNER_TEMP}/certificate.p12"
             printf '%s' "$APPLE_CERTIFICATE_P12" | base64 --decode > "$cert_file"
-            security create-keychain -p "$keychain_pass" "$KEYCHAIN_PATH"
-            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-            security unlock-keychain -p "$keychain_pass" "$KEYCHAIN_PATH"
-            security import "$cert_file" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-            security set-key-partition-list -S apple-tool:,apple: -k "$keychain_pass" "$KEYCHAIN_PATH"
-            security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+            security create-keychain -p "$keychain_pass" "$keychain_path"
+            security set-keychain-settings -lut 21600 "$keychain_path"
+            security unlock-keychain -p "$keychain_pass" "$keychain_path"
+            security import "$cert_file" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain_path"
+            security set-key-partition-list -S apple-tool:,apple: -k "$keychain_pass" "$keychain_path"
+            security list-keychains -d user -s "$keychain_path" login.keychain-db
             rm -f "$cert_file"
             echo "identity=$APPLE_SIGN_IDENTITY" >> "$GITHUB_OUTPUT"
             echo "team_id=$APPLE_TEAM_ID" >> "$GITHUB_OUTPUT"
@@ -139,8 +138,9 @@ jobs:
       - name: Clean up signing keychain
         if: always()
         run: |
-          if [[ -f "$KEYCHAIN_PATH" ]]; then
-            security delete-keychain "$KEYCHAIN_PATH" || true
+          keychain_path="${RUNNER_TEMP}/clashit-signing.keychain-db"
+          if [[ -f "$keychain_path" ]]; then
+            security delete-keychain "$keychain_path" || true
           fi
 
       - name: Publish GitHub Release
