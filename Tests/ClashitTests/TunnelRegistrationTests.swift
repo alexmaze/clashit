@@ -3,6 +3,7 @@ import ClashL10n
 import Foundation
 import ServiceManagement
 import Testing
+import os
 
 @testable import Clashit
 @testable import TunnelKit
@@ -94,14 +95,16 @@ import Testing
 }
 
 @Test func helperTimeoutIgnoresLateReply() async throws {
+    let holder = OSAllocatedUnfairLock<TunnelReply<Int>?>(initialState: nil)
     do {
         _ = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, Error>) in
             let reply = TunnelReply(continuation, seconds: 0.02, timeout: "expired")
-            DispatchQueue.global().asyncAfter(deadline: .now() + 0.06) { reply.resolve(.success(42)) }
+            holder.withLock { $0 = reply }
         }
         Issue.record("Missing timeout")
     } catch {
         #expect(error.localizedDescription == "expired")
+        holder.withLock { $0 }?.resolve(.success(42))
     }
     let first = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, Error>) in
         let reply = TunnelReply(continuation, seconds: 0.02, timeout: "unexpected")
