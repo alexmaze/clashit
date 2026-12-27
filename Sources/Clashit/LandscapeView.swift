@@ -212,7 +212,7 @@ private struct Painter {
     }
 
     mutating func alps() {
-        for (x, y) in [(405.0, 109.0), (595, 94), (715, 112), (515, 73)] {
+        for (x, y): Point in [(405, 109), (595, 94), (715, 112), (515, 73)] {
             let edge = rough(
                 [
                     (x - 135, 190), (x - 62, y + 53), (x - 41, y + 43), (x, y), (x + 42, y + 39), (x + 69, y + 48),
@@ -225,9 +225,9 @@ private struct Painter {
             fill(polygon([(x, y), (x + 150, y), (x + 150, 200), (x - 30, 200), (x + 11, y + 29)]), ridge, 0.72)
             for _ in 0..<40 {
                 let t = random() * 2 - 1
-                fill(
-                    polygon([(x, y - 8), (x + t * 75, y + random() * 52 + 17), (x + t * 36, y + 17)]), snow,
-                    random() * 0.45)
+                let dy = random() * 52 + 17
+                let opacity = Double(random() * 0.45)
+                fill(polygon([(x, y - 8), (x + t * 75, y + dy), (x + t * 36, y + 17)]), snow, opacity)
             }
             context = saved
         }

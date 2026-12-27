@@ -67,15 +67,25 @@ final class TunnelReply<Value: Sendable>: @unchecked Sendable {
         }
         guard result == .enabled else { throw Problem("TUN 服务尚未获得系统授权。") }
     }
+    nonisolated private static func unregisterDaemonSync() throws {
+        try SMAppService.daemon(plistName: TunnelService.plist).unregister()
+    }
+
+    nonisolated private static func unregisterDaemon() async throws {
+        try await Task.detached(priority: .userInitiated) {
+            try unregisterDaemonSync()
+        }.value
+    }
+
     func remove() async throws {
         guard !active else { throw Problem("请先关闭 TUN。") }
         defer { refresh() }
-        try await Self.service.unregister()
+        try await Self.unregisterDaemon()
     }
     func reregister() async throws {
         guard !active else { throw Problem("请先关闭 TUN。") }
         defer { refresh() }
-        try? await Self.service.unregister()
+        try? await Self.unregisterDaemon()
         refresh()
         try authorize()
     }

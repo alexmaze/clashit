@@ -198,45 +198,61 @@ struct ProviderPanel: View {
     @LocalState private var loading = true
     @LocalState private var errorText = ""
     var body: some View {
+        let dialogPresented = Binding(get: { requested != nil }, set: { if !$0 { requested = nil } })
         VStack(alignment: .leading, spacing: 15) {
-            HStack {
-                Text(kind == .proxies ? "代理集合" : "规则集合").font(.title2.bold())
-                if loading { ProgressView().controlSize(.small) }
-                Spacer()
-                Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            header
             if !errorText.isEmpty { Text(errorText).foregroundStyle(.orange).lineLimit(3) }
-            List(list) { provider in
-                HStack {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(provider.name).fontWeight(.medium)
-                        let count = provider.proxies?.count ?? provider.ruleCount ?? 0
-                        Text(
-                            "\(count) 项 · " + (provider.vehicleType ?? "订阅")
-                                + (provider.proxies.map { " · 健康 \($0.filter{$0.alive == true}.count)" } ?? "")
-                        )
-                        .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if kind == .proxies { Button("健康检查") { run(provider, true) } }
-                    Button("更新…") { requested = provider }
-                }.buttonStyle(.bordered).padding(.vertical, 5)
-            }.disabled(loading || client.busy).overlay {
-                if list.isEmpty && !loading && errorText.isEmpty {
-                    ContentUnavailableView(
-                        "配置未声明独立集合", systemImage: "square.stack.3d.up", description: Text("整份订阅请在「配置文件」中更新。"))
-                }
+            providerList
+        }
+        .padding(20)
+        .frame(width: 550, height: 390)
+        .task { await load(nil, false) }
+        .confirmationDialog("立即更新当前集合？", isPresented: dialogPresented, presenting: requested) { provider in
+            Button("立即更新") { run(provider, false) }
+            Button("稍后处理", role: .cancel) {}
+        } message: { _ in
+            Text("内核会重新下载远端内容，可能改变节点或分流。配置恢复点不包含远端内容，更新后请复核出口。")
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text(kind == .proxies ? "代理集合" : "规则集合").font(.title2.bold())
+            if loading { ProgressView().controlSize(.small) }
+            Spacer()
+            Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+    }
+
+    private var providerList: some View {
+        List(list) { provider in
+            providerRow(provider)
+        }
+        .disabled(loading || client.busy)
+        .overlay {
+            if list.isEmpty && !loading && errorText.isEmpty {
+                ContentUnavailableView(
+                    "配置未声明独立集合", systemImage: "square.stack.3d.up", description: Text("整份订阅请在「配置文件」中更新。"))
             }
-        }.padding(20).frame(width: 550, height: 390).task { await load(nil, false) }
-            .confirmationDialog(
-                "立即更新当前集合？", isPresented: Binding(get: { requested != nil }, set: { if !$0 { requested = nil } }),
-                presenting: requested
-            ) { provider in
-                Button("立即更新") { run(provider, false) }
-                Button("稍后处理", role: .cancel) {}
-            } message: { _ in
-                Text("内核会重新下载远端内容，可能改变节点或分流。配置恢复点不包含远端内容，更新后请复核出口。")
+        }
+    }
+
+    private func providerRow(_ provider: Provider) -> some View {
+        let count = provider.proxies?.count ?? provider.ruleCount ?? 0
+        let vehicle = provider.vehicleType ?? "订阅"
+        let healthy = provider.proxies.map { items in
+            " · 健康 \(items.filter { $0.alive == true }.count)"
+        } ?? ""
+        let subtitle = "\(count) 项 · \(vehicle)\(healthy)"
+        return HStack {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(provider.name).fontWeight(.medium)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
+            Spacer()
+            if kind == .proxies { Button("健康检查") { run(provider, true) } }
+            Button("更新…") { requested = provider }
+        }.buttonStyle(.bordered).padding(.vertical, 5)
     }
     func run(_ provider: Provider, _ health: Bool) {
         client.job(health ? "检查集合" : "更新集合") { await load(provider, health) }
