@@ -4,6 +4,14 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-30
+
+### Changed
+- Removed Back and Forward from the toolbar. Both commands remain available in the macOS menu bar.
+
+### Fixed
+- The collapsed sidebar now hides the profile switcher's arrows and centers the icon above the navigation items.
+
 ## [0.9.0] - 2026-12-30
 
 ### Changed

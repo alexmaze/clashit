@@ -151,34 +151,18 @@ struct AlpineWindow: View {
     }
 }
 
-private struct NavigationControls: View {
+private struct SidebarToggle: View {
     let client: Client
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button {
-                client.compactSidebar.toggle()
-            } label: {
-                Image(systemName: "sidebar.left").font(.system(size: 15))
-                    .frame(width: 30, height: 30).contentShape(Rectangle())
-            }.buttonStyle(LightButtonStyle()).foregroundStyle(Ink.sub)
-                .help(L10n.t("sidebar.toggle"))
-                .accessibilityLabel(L10n.t("sidebar.toggle"))
-            navigationButton(back: true)
-            navigationButton(back: false)
-        }
-    }
-
-    private func navigationButton(back: Bool) -> some View {
         Button {
-            client.navigate(back: back)
+            client.compactSidebar.toggle()
         } label: {
-            Image(systemName: back ? "arrow.left" : "arrow.right")
-                .font(.system(size: 14)).frame(width: 21, height: 28)
+            Image(systemName: "sidebar.left").font(.system(size: 15))
+                .frame(width: 30, height: 30).contentShape(Rectangle())
         }.buttonStyle(LightButtonStyle()).foregroundStyle(Ink.sub)
-            .help(L10n.t(back ? "navigation.back" : "navigation.next"))
-            .accessibilityLabel(L10n.t(back ? "navigation.back" : "navigation.next"))
-            .disabled(back ? client.previousPages.isEmpty : client.nextPages.isEmpty)
+            .help(L10n.t("sidebar.toggle"))
+            .accessibilityLabel(L10n.t("sidebar.toggle"))
     }
 }
 
@@ -190,7 +174,7 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Spacer(minLength: compact ? 0 : 80)
-                if !compact { NavigationControls(client: client) }
+                if !compact { SidebarToggle(client: client) }
             }
             .frame(height: ChromeLayout.sidebarRowHeight)
             .background(DragSurface())
@@ -285,9 +269,9 @@ private struct ProfileSwitcher: View {
                     Text(name).font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Ink.sub)
                 }
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Ink.sub)
             }
             .padding(.horizontal, compact ? 4 : 10).frame(maxWidth: .infinity, minHeight: 38)
         }
@@ -400,7 +384,7 @@ struct WindowHeader: View {
     var body: some View {
         HStack(spacing: 11) {
             if client.compactSidebar {
-                NavigationControls(client: client)
+                SidebarToggle(client: client)
                 Text(client.page.title).font(InterfaceFont.windowTitle).fixedSize()
                     .accessibilityAddTraits(.isHeader)
             }
