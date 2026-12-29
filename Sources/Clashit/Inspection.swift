@@ -21,6 +21,7 @@ enum ConnectionPlaceholder: Equatable {
 }
 
 struct Connections: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     @Bindable var client: Client
     @LocalState private var selected: String?
     @LocalState private var frozen: [Track]?
@@ -34,7 +35,9 @@ struct Connections: View {
         return live + client.ledger.recent.reversed()
     }
     var body: some View {
-        if !client.running {
+        if !liveUpdates {
+            Color.clear
+        } else if !client.running {
             EmptyState(
                 .feature(Page.connections.symbol), L10n.t("overview.status.stopped"),
                 note: L10n.t("requests.idle.note")

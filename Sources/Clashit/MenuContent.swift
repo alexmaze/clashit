@@ -3,6 +3,7 @@ import ClashL10n
 import SwiftUI
 
 struct MenuContent: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     @Environment(\.openWindow) private var openWindow
     let client: Client
 
@@ -34,7 +35,11 @@ struct MenuContent: View {
             }.frame(height: 26)
             Destination(client: client, compact: true).frame(height: 28)
             Hairline()
-            traffic
+            if liveUpdates {
+                MenuTraffic(client: client) { show(.logs) }
+            } else {
+                Color.clear.frame(height: 72)
+            }
             shortcuts.frame(height: 28)
             Hairline()
             footer.frame(height: 28)
@@ -43,50 +48,10 @@ struct MenuContent: View {
         .padding(.horizontal, 18)
         .frame(width: 396, height: 340)
         .themedSheet()
-        .onAppear { client.menuPopoverVisible = true }
-        .onDisappear { client.menuPopoverVisible = false }
-    }
-
-    private var traffic: some View {
-        let points = client.network.selected.points
-        return VStack(spacing: 8) {
-            HStack(spacing: 14) {
-                Text("↓ " + rate(points.last?.down ?? 0)).foregroundStyle(Ink.down)
-                Text("↑ " + rate(points.last?.up ?? 0)).foregroundStyle(Ink.up)
-                Spacer(minLength: 0)
-                Text(client.network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
-                    .foregroundStyle(Ink.quiet)
-            }.font(.callout.monospacedDigit()).frame(height: 16)
-            Group {
-                if let error = client.message ?? client.inlineIssue?.text {
-                    HStack(spacing: 6) {
-                        Button {
-                            show(.logs)
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle")
-                                Text(error).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "chevron.right")
-                            }.foregroundStyle(.orange).contentShape(Rectangle())
-                        }.buttonStyle(.plain).help(error)
-                        Button {
-                            if client.message != nil { client.message = nil } else { client.inlineIssue = nil }
-                        } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.quiet)
-                        }.buttonStyle(.plain)
-                            .help(L10n.t("menubar.dismissError"))
-                            .accessibilityLabel(L10n.t("menubar.dismissErrorAccessibility"))
-                    }
-                } else {
-                    Scope(points: points, seconds: 60, compact: true)
-                }
-            }.frame(height: 48)
-        }
     }
 
     private var shortcuts: some View {
-        let groups = client.groups.filter { $0.type == "Selector" }
-        return HStack(spacing: 12) {
+        HStack(spacing: 12) {
             Menu {
                 if !client.profiles.isEmpty {
                     Picker(
@@ -114,17 +79,7 @@ struct MenuContent: View {
                     symbol: Page.profiles.symbol)
             }.disabled(client.busy).help(L10n.t("menubar.currentProfileHelp", client.active.displayName))
             Spacer(minLength: 0)
-            Menu {
-                if let group = groups.first, groups.count == 1 {
-                    nodes(in: group)
-                } else {
-                    ForEach(groups) { group in
-                        Menu(group.name) { nodes(in: group) }
-                    }
-                }
-                Divider()
-                Button(L10n.t("menubar.manageProxies")) { show(.nodes) }
-            } label: {
+            ProxyMenuButton(client: client, manage: { show(.nodes) }) {
                 menuLabel(L10n.t("menubar.proxies"), symbol: Page.nodes.symbol)
             }.disabled(client.busy || !client.running)
                 .help(
@@ -137,7 +92,7 @@ struct MenuContent: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(L10n.t("menubar.activeConnections"))
-                    Text("\(client.ledger.live.count)").monospacedDigit().foregroundStyle(Ink.blue)
+                    if liveUpdates { ActiveConnectionCount(client: client) }
                     Image(systemName: "chevron.right").font(.caption)
                 }.frame(height: 24).contentShape(Rectangle())
             }.disabled(!client.running)
@@ -153,12 +108,6 @@ struct MenuContent: View {
             Text(title)
             Image(systemName: "chevron.down").font(.caption)
         }.frame(height: 24).contentShape(Rectangle())
-    }
-
-    private func nodes(in group: Proxy) -> some View {
-        Picker(group.name, selection: Binding(get: { group.now ?? "" }, set: { client.select(group.name, $0) })) {
-            ForEach(group.all ?? [], id: \.self) { name in Text(name).tag(name) }
-        }.pickerStyle(.inline).disabled(client.switchingGroups.contains(group.name))
     }
 
     private var footer: some View {
@@ -177,4 +126,134 @@ struct MenuContent: View {
             }.help(L10n.t("common.quit")).accessibilityLabel(L10n.t("common.quit"))
         }.buttonStyle(LightButtonStyle())
     }
+}
+
+// Keep the one-second observations local to the views that display them.
+private struct ActiveConnectionCount: View {
+    let client: Client
+
+    var body: some View {
+        Text("\(client.ledger.live.count)").monospacedDigit().foregroundStyle(Ink.blue)
+    }
+}
+
+private struct MenuTraffic: View {
+    let client: Client
+    let showLogs: () -> Void
+
+    var body: some View {
+        let points = client.network.selected.points
+        return VStack(spacing: 8) {
+            HStack(spacing: 14) {
+                Text("↓ " + rate(points.last?.down ?? 0)).foregroundStyle(Ink.down)
+                Text("↑ " + rate(points.last?.up ?? 0)).foregroundStyle(Ink.up)
+                Spacer(minLength: 0)
+                Text(client.network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
+                    .foregroundStyle(Ink.quiet)
+            }.font(.callout.monospacedDigit()).frame(height: 16)
+            Group {
+                if let error = client.message ?? client.inlineIssue?.text {
+                    HStack(spacing: 6) {
+                        Button {
+                            showLogs()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle")
+                                Text(error).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "chevron.right")
+                            }.foregroundStyle(.orange).contentShape(Rectangle())
+                        }.buttonStyle(.plain).help(error)
+                        Button {
+                            if client.message != nil { client.message = nil } else { client.inlineIssue = nil }
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.quiet)
+                        }.buttonStyle(.plain)
+                            .help(L10n.t("menubar.dismissError"))
+                            .accessibilityLabel(L10n.t("menubar.dismissErrorAccessibility"))
+                    }
+                } else {
+                    Scope(points: points, seconds: 60, compact: true)
+                }
+            }.frame(height: 48)
+        }
+    }
+}
+
+// SwiftUI keeps inline pickers alive after the menu closes. Build the native
+// menu for a single interaction, outside the live traffic and connection views.
+private struct ProxyMenuButton<Label: View>: View {
+    let client: Client
+    let manage: () -> Void
+    @ViewBuilder let label: () -> Label
+    @LocalState private var anchor = NSView()
+
+    var body: some View {
+        Button(action: present, label: label)
+            .background(MenuAnchor(view: anchor).allowsHitTesting(false))
+    }
+
+    private func present() {
+        guard client.running, !client.busy, anchor.window != nil else { return }
+        let menu = ProxyMenu.make(
+            groups: client.groups, switching: client.switchingGroups,
+            select: { [client] group, node in
+                guard client.proxies[group]?.all?.contains(node) == true else { return }
+                client.select(group, node)
+            }, manage: manage)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: anchor)
+    }
+
+    private struct MenuAnchor: NSViewRepresentable {
+        let view: NSView
+        func makeNSView(context: Context) -> NSView { view }
+        func updateNSView(_ nsView: NSView, context: Context) {}
+    }
+}
+
+@MainActor enum ProxyMenu {
+    static func make(
+        groups: [Proxy], switching: Set<String>,
+        select: @escaping (String, String) -> Void, manage: @escaping () -> Void
+    ) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let groups = groups.filter { $0.type == "Selector" && $0.hidden != true }
+        for group in groups {
+            let items: NSMenu
+            let enabled = !switching.contains(group.name)
+            if groups.count == 1 {
+                items = menu
+            } else {
+                items = NSMenu(title: group.name)
+                items.autoenablesItems = false
+                let parent = menu.addItem(withTitle: group.name, action: nil, keyEquivalent: "")
+                parent.submenu = items
+                parent.isEnabled = enabled
+            }
+            for node in group.all ?? [] {
+                let item = ActionItem(node) { [name = group.name] in select(name, node) }
+                item.state = node == group.now ? .on : .off
+                item.isEnabled = enabled
+                items.addItem(item)
+            }
+        }
+        if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+        menu.addItem(ActionItem(L10n.t("menubar.manageProxies"), perform: manage))
+        return menu
+    }
+}
+
+private final class ActionItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(_ title: String, perform: @escaping () -> Void) {
+        handler = perform
+        super.init(title: title, action: #selector(invokeAction), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func invokeAction() { handler() }
 }

@@ -81,7 +81,7 @@ struct LogEntry: Identifiable {
     var showCore = false
     var seconds = 60
     var selected: Meter { showCore ? core : meter }
-    private var pollingEnabled = false
+    private(set) var pollingEnabled = false
     private var pollTask: Task<Void, Never>?
 
     init() {}
@@ -108,6 +108,7 @@ struct LogEntry: Identifiable {
 
     func sampleOnce() async {
         let snapshot = await Task.detached(priority: .utility) { Adapter.current() }.value
+        guard !Task.isCancelled else { return }
         if adapter.name != snapshot.name { meter = Meter() }
         adapter = snapshot
         meter.record(time: Date(), down: snapshot.received, up: snapshot.sent, interface: snapshot.name)
@@ -127,15 +128,21 @@ struct LogEntry: Identifiable {
     let store: ProfileStore
     let history: HistoryStore
     var canSave = true
+    // A covered or minimized window is still open for Dock policy.
     var mainWindowVisible = false {
-        didSet {
-            updateNetworkPolling()
-            applyDockVisibility()
-        }
+        didSet { applyDockVisibility() }
     }
-    var menuPopoverVisible = false {
-        didSet { updateNetworkPolling() }
+    // A retiring observer must not suspend a replacement window.
+    private var activeWindows = [UUID: WindowActivity.Surface]()
+    var mainWindowActive: Bool { activeWindows.values.contains(.main) }
+    var menuPopoverVisible: Bool { activeWindows.values.contains(.menu) }
+
+    func setWindowActivity(_ surface: WindowActivity.Surface?, id: UUID) {
+        guard activeWindows[id] != surface else { return }
+        activeWindows[id] = surface
+        updateNetworkPolling()
     }
+
     var settingsVisible = false {
         didSet { applyDockVisibility() }
     }
@@ -236,7 +243,7 @@ struct LogEntry: Identifiable {
     }
 
     func updateNetworkPolling() {
-        network.setPolling(mainWindowVisible || menuPopoverVisible || showRate)
+        network.setPolling(mainWindowActive || menuPopoverVisible || showRate)
     }
     var filter = ""
     var search: String {
@@ -635,7 +642,7 @@ struct LogEntry: Identifiable {
                 history.record(ledger.record(snapshot, time: now), profile: active.id, time: now)
                 tick += 1
                 if tick % 12 == 0 && !busy { try await refresh(item) }
-                if tick % 4 == 0 && page == .rules && mainWindowVisible && !busy { await updateRules(item) }
+                if tick % 4 == 0 && page == .rules && mainWindowActive && !busy { await updateRules(item) }
                 errors = 0
             } catch {
                 if Task.isCancelled || launch?.process !== item.process { return }

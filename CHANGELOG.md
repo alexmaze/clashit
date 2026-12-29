@@ -4,6 +4,13 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-29
+
+### Fixed
+- Closing the main window now pauses live tables, charts, timers and usage queries. Reopening it shows current data. Core monitoring and traffic history continue in the background.
+- Network interface sampling stops while both the main window and menu bar panel are hidden, unless the menu bar speed display is enabled.
+- The menu bar proxy picker builds a native menu on demand and releases its items after dismissal, reducing CPU and memory use with large subscriptions.
+
 ## [0.7.0] - 2026-12-29
 
 ### Added

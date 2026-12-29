@@ -303,12 +303,13 @@ struct NodeRow: View, Equatable {
 }
 
 struct Logs: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     let client: Client
     private var query: String { client.filter }
     @LocalState private var level: LogEntry.Level?
     @LocalState private var frozen: [LogEntry]?
     var body: some View {
-        let rows = (frozen ?? client.logs).reversed().filter {
+        let rows = (frozen ?? (liveUpdates ? client.logs : [])).reversed().filter {
             (level == nil || level == $0.kind)
                 && (query.isEmpty || $0.text.localizedCaseInsensitiveContains(query))
         }

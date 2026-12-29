@@ -114,3 +114,64 @@ import Testing
     let tabHit = root.hitTest(container.convert(tabPoint, from: nil))
     #expect(tabHit != nil && !(tabHit is DragSurface.Grip) && !(tabHit is NSScrollView))
 }
+
+@MainActor @Test func proxyMenuRoutesSelectionsAndSkipsUnavailableGroups() throws {
+    _ = NSApplication.shared
+    let groups = try JSONDecoder().decode(
+        [Proxy].self,
+        from: Data(
+            """
+            [
+                {"type":"URLTest","name":"Auto","all":["A"]},
+                {"type":"Selector","name":"Hidden","hidden":true,"all":["B"]},
+                {"type":"Selector","name":"Main","all":["A","B"],"now":"B"},
+                {"type":"Selector","name":"Other","all":["A","B"],"now":"A"}
+            ]
+            """.utf8))
+    var selection = [String]()
+    var managed = false
+    func make(_ count: Int) -> NSMenu {
+        ProxyMenu.make(
+            groups: Array(groups.prefix(count)), switching: ["Other"],
+            select: { selection = [$0, $1] }, manage: { managed = true })
+    }
+
+    let empty = make(2)
+    #expect(empty.numberOfItems == 1)
+    empty.performActionForItem(at: 0)
+    #expect(managed)
+
+    let flat = make(3)
+    #expect(flat.items.prefix(2).map(\.title) == ["A", "B"])
+    #expect(flat.items[0].state == .off)
+    #expect(flat.items[1].state == .on)
+    #expect(flat.items[2].isSeparatorItem)
+    flat.performActionForItem(at: 0)
+    #expect(selection == ["Main", "A"])
+
+    let grouped = make(4)
+    #expect(grouped.items.prefix(2).map(\.title) == ["Main", "Other"])
+    let main = try #require(grouped.items[0].submenu)
+    let other = try #require(grouped.items[1].submenu)
+    #expect(main.items[1].state == .on)
+    #expect(!grouped.items[1].isEnabled)
+    #expect(other.items.allSatisfy { !$0.isEnabled })
+    main.performActionForItem(at: 1)
+    #expect(selection == ["Main", "B"])
+}
+
+@MainActor @Test func largeProxyMenuReleasesItemsAfterDismissal() throws {
+    _ = NSApplication.shared
+    let names = (0..<2570).map { "Node \($0)" }
+    let data = try JSONSerialization.data(
+        withJSONObject: ["type": "Selector", "name": "Main", "all": names, "now": names[0]])
+    let group = try JSONDecoder().decode(Proxy.self, from: data)
+    weak var node: NSMenuItem?
+    autoreleasepool {
+        let menu = ProxyMenu.make(groups: [group], switching: [], select: { _, _ in }, manage: {})
+        #expect(menu.numberOfItems == names.count + 2)
+        node = menu.items.first
+        #expect(node != nil)
+    }
+    #expect(node == nil)
+}

@@ -4,6 +4,7 @@ import ClashL10n
 import SwiftUI
 
 struct UsagePage: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     @Bindable var client: Client
     @LocalState private var range: HistoryRange = .all
     @LocalState private var snapshot = TrafficHistory()
@@ -123,7 +124,10 @@ struct UsagePage: View {
                 } catch { client.report(error) }
             }
         }
-        .task(id: "\(client.active.id)-\(range)-\(client.usageDimension)-\(client.running)-\(refresh)") {
+        .task(
+            id: "\(client.active.id)-\(range)-\(client.usageDimension)-\(client.running)-\(refresh)-\(liveUpdates)"
+        ) {
+            guard liveUpdates else { return }
             loaded = false
             errorText = ""
             repeat {

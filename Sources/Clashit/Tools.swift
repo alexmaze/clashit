@@ -32,6 +32,7 @@ private enum Resolver {
 }
 
 struct ToolsPage: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     let client: Client
     @LocalState private var host = "localhost"
     @LocalState private var result = [String]()
@@ -70,7 +71,7 @@ struct ToolsPage: View {
                                 ? L10n.t("tools.loopback.builtInNote")
                                 : L10n.t("tools.loopback.nonBuiltInNote")
                         ).foregroundStyle(.secondary)
-                        if client.probe != nil || client.reportCard != nil {
+                        if liveUpdates, client.probe != nil || client.reportCard != nil {
                             Scope(points: client.network.core.points, seconds: 15, compact: true)
                                 .frame(height: 72).padding(12).background(
                                     Ink.tone, in: RoundedRectangle(cornerRadius: 10)

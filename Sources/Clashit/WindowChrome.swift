@@ -79,6 +79,7 @@ extension View {
 }
 
 struct AlpineWindow: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     let client: Client
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -133,7 +134,8 @@ struct AlpineWindow: View {
     }
     @ViewBuilder func detail(edge: CGFloat) -> some View {
         switch client.page {
-        case .home: Overview(client: client, edge: edge)
+        case .home:
+            if liveUpdates { Overview(client: client, edge: edge) }
         case .profiles: Profiles(client: client)
         case .nodes: Nodes(client: client)
         case .connections: Connections(client: client)
@@ -236,6 +238,7 @@ struct Sidebar: View {
 }
 
 struct RailItem: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     let client: Client
     let page: Page
     let compact: Bool
@@ -253,7 +256,7 @@ struct RailItem: View {
                     Text(page.title).font(InterfaceFont.body).lineLimit(
                         1)
                     Spacer(minLength: 0)
-                    if page == .connections, client.running {
+                    if liveUpdates, page == .connections, client.running {
                         Text(String(client.ledger.live.count)).monospacedDigit().font(.caption).foregroundStyle(
                             Ink.quiet)
                     }
@@ -281,12 +284,13 @@ private struct WindowMaterial: NSViewRepresentable {
 }
 
 struct CoreStatus: View {
+    @Environment(\.liveUpdates) private var liveUpdates
     let client: Client
     var body: some View {
         HStack(spacing: 6) {
             StatusDot(on: client.running)
             Text(client.state).lineLimit(1).help(client.state)
-            if let start = client.started {
+            if liveUpdates, let start = client.started {
                 Text(start, style: .timer).monospacedDigit().fixedSize()
             }
         }.font(.system(size: 12))

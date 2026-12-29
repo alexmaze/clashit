@@ -221,6 +221,7 @@ struct ClashitApp: App {
     var body: some Scene {
         Window("Clashit", id: SceneID.main) {
             MainView(client: client)
+                .modifier(LiveWindow(client: client, surface: .main))
                 .preferredColorScheme(client.appearance.scheme)
                 .environment(\.locale, localization.locale)
         }
@@ -230,6 +231,7 @@ struct ClashitApp: App {
 
         MenuBarExtra {
             MenuContent(client: client)
+                .modifier(LiveWindow(client: client, surface: .menu))
                 .preferredColorScheme(client.appearance.scheme)
                 .environment(\.locale, localization.locale)
         } label: {
