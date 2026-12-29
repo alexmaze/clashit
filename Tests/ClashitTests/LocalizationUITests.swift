@@ -9,15 +9,6 @@ import TunnelKit
 @Suite(.serialized)
 struct LocalizationUITests {
     @Test func legacyUserDefaultsValuesDecodeCleanly() {
-        #expect(Accent(persisted: "霁蓝") == .blue)
-        #expect(Accent(persisted: "松绿") == .jade)
-        #expect(Accent(persisted: "鸢紫") == .violet)
-        #expect(Accent(persisted: "琥珀") == .amber)
-        #expect(Accent(persisted: "蔷薇") == .rose)
-        #expect(Accent(persisted: "石墨") == .graphite)
-        #expect(Accent(persisted: "blue") == .blue)
-        #expect(Accent(persisted: "graphite") == .graphite)
-
         #expect(Appearance(persisted: "跟随系统") == .system)
         #expect(Appearance(persisted: "浅色") == .light)
         #expect(Appearance(persisted: "深色") == .dark)
@@ -70,7 +61,7 @@ struct LocalizationUITests {
         }
     }
 
-    @Test func accentAndPageTitlesSwitchLive() {
+    @Test func pageTitlesSwitchLive() {
         Localization.shared.withLanguage(.en) {
             #expect(Page.home.title == "Overview")
             #expect(Page.connections.title == "Requests")
@@ -80,7 +71,6 @@ struct LocalizationUITests {
             #expect(Page.profiles.title == "Profiles")
             #expect(Page.tools.title == "Diagnostics")
             #expect(Page.logs.title == "Logs")
-            #expect(Accent.blue.title == "Alpine")
         }
         Localization.shared.withLanguage(.zhHans) {
             #expect(Page.home.title == "概览")
@@ -91,7 +81,6 @@ struct LocalizationUITests {
             #expect(Page.profiles.title == "配置文件")
             #expect(Page.tools.title == "网络诊断")
             #expect(Page.logs.title == "事件日志")
-            #expect(Accent.blue.title == "霁蓝")
         }
     }
 }

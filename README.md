@@ -35,7 +35,7 @@ Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://g
 
 ## Highlights
 
-- **Native Alpine UI & Themes** — Six opaque sidebar themes (*Alpine, Jade, Violet, Amber, Rose, Graphite*), independent Light/Dark appearance, five SwiftUI-drawn regional landscapes matched locally from the active outlet name, live 1/5/10-minute traffic oscilloscope, menu bar popover with optional live speed readout, and live **English / 简体中文** switching.
+- **Appearance & navigation** — Choose from 11 themes, each with light and dark variants. Follow the system appearance or choose a fixed mode. Each theme sets its own accent color. Switch between list and grid views in Proxies and between **English and 简体中文** without restarting.
 - **Managed Mihomo Core & Built-in App Updater** — Ships with an offline-ready Mihomo binary (or switch to your own external binary). Checks official releases every 24h, verifies SHA-256 digests and CPU architecture, pre-flights your config, supports immediate or deferred activation, and automatically rolls back if a new core fails to start. Clashit itself also checks GitHub Releases with SHA-256, architecture, and strict code-signing verification.
 - **Privilege-Separated TUN Smart Takeover** — Optional `ClashitTunnel` LaunchDaemon registered via `SMAppService`. The helper only allocates `utun` and configures routes over XPC—it never sees subscriptions, YAML, or shell commands. Excludes loopback, LAN, link-local, CGNAT, and multicast ranges by default, supports custom CIDR exclusions, and cleanly restores System Proxy on disable.
 - **Encrypted Profile Vault & Safe Review** — Profiles, overrides, authorizations, and verification records are encrypted at rest with **AES-GCM** (`library.sealed`) using a key in your macOS Login Keychain. Subscription updates (HTTPS only, ≤ 8 MB) stage for review instead of silently overwriting active configs; local DNS listeners require explicit consent with wildcard binds narrowed to loopback; changes activate transactionally with automatic rollback.
@@ -63,7 +63,7 @@ Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://g
         <img src="docs/assets/settings-en-light.png" alt="Clashit Settings & Themes" width="440" />
       </picture>
       <br />
-      <sub><strong>Settings</strong> — 6 Alpine themes, live language switching, Launch at Login, TUN & updates</sub>
+      <sub><strong>Settings</strong> — 11 themes with matching accents, live language switching, Launch at Login, TUN & updates</sub>
     </td>
   </tr>
 </table>

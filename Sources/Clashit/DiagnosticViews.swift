@@ -88,7 +88,7 @@ struct DiagnosisPanel: View {
                     }
                 }
                 HStack {
-                    TextField(L10n.t("diagnostics.testURL"), text: $url).textFieldStyle(.roundedBorder)
+                    TextField(L10n.t("diagnostics.testURL"), text: $url).modifier(FieldSurface())
                     Stepper(L10n.t("count.timeoutSeconds", seconds), value: $seconds, in: 1...30).fixedSize()
                     Button(L10n.t("common.save")) {
                         do { client.setTarget(try ProbeTarget(url, seconds: seconds)) } catch {
@@ -140,7 +140,7 @@ struct DiagnosisPanel: View {
                         }
                     }
                 }
-                Divider()
+                Hairline()
                 HStack {
                     Text(L10n.t("diagnostics.maintenance")).foregroundStyle(.secondary)
                     Spacer()
@@ -192,7 +192,7 @@ struct ProviderButton: View {
             kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules"),
             systemImage: "square.stack.3d.up"
         ) { show = true }
-            .sheet(isPresented: $show) { ProviderPanel(client: client, kind: kind) }
+        .sheet(isPresented: $show) { ProviderPanel(client: client, kind: kind).themedSheet() }
     }
 }
 
@@ -208,7 +208,7 @@ struct ProviderPanel: View {
         let dialogPresented = Binding(get: { requested != nil }, set: { if !$0 { requested = nil } })
         VStack(alignment: .leading, spacing: 15) {
             header
-            if !errorText.isEmpty { Text(errorText).foregroundStyle(.orange).lineLimit(3) }
+            if !list.isEmpty && !errorText.isEmpty { Text(errorText).foregroundStyle(.orange).lineLimit(3) }
             providerList
         }
         .padding(20)
@@ -226,7 +226,8 @@ struct ProviderPanel: View {
 
     private var header: some View {
         HStack {
-            Text(kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules")).font(.title2.bold())
+            Text(kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules")).font(
+                InterfaceFont.sheetTitle)
             if loading { ProgressView().controlSize(.small) }
             Spacer()
             Button(L10n.t("common.done")) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -238,11 +239,19 @@ struct ProviderPanel: View {
             providerRow(provider)
         }
         .disabled(loading || client.busy)
+        .scrollContentBackground(.hidden)
         .overlay {
-            if list.isEmpty && !loading && errorText.isEmpty {
-                ContentUnavailableView(
-                    L10n.t("providers.emptyTitle"), systemImage: "square.stack.3d.up",
-                    description: Text(L10n.t("providers.emptyDescription")))
+            if list.isEmpty && !loading {
+                if !errorText.isEmpty {
+                    EmptyState(.failure, L10n.t("providers.loadFailed"), note: errorText, compact: true) {
+                        Button(L10n.t("common.retry")) { Task { await load(nil, false) } }
+                            .disabled(client.busy || !client.running)
+                    }
+                } else {
+                    EmptyState(
+                        .feature("square.stack.3d.up"), L10n.t("providers.emptyTitle"),
+                        note: L10n.t("providers.emptyDescription"), compact: true)
+                }
             }
         }
     }
@@ -250,19 +259,20 @@ struct ProviderPanel: View {
     private func providerRow(_ provider: Provider) -> some View {
         let count = provider.proxies?.count ?? provider.ruleCount ?? 0
         let vehicle = provider.vehicleType ?? L10n.t("providers.vehicleFallback")
-        let healthy = provider.proxies.map { items in
-            L10n.t("providers.healthyCount", items.filter { $0.alive == true }.count)
-        } ?? ""
+        let healthy =
+            provider.proxies.map { items in
+                L10n.t("providers.healthyCount", items.filter { $0.alive == true }.count)
+            } ?? ""
         let subtitle = "\(L10n.t("count.items", count)) · \(vehicle)\(healthy)"
         return HStack {
             VStack(alignment: .leading, spacing: 5) {
-                Text(provider.name).fontWeight(.medium)
+                Text(provider.name)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if kind == .proxies { Button(L10n.t("providers.healthCheck")) { run(provider, true) } }
             Button(L10n.t("providers.updateEllipsis")) { requested = provider }
-        }.buttonStyle(.bordered).padding(.vertical, 5)
+        }.buttonStyle(LightButtonStyle()).padding(.vertical, 4)
     }
     func run(_ provider: Provider, _ health: Bool) {
         client.job(health ? L10n.t("providers.job.healthCheck") : L10n.t("providers.job.update")) {
@@ -270,10 +280,13 @@ struct ProviderPanel: View {
         }
     }
     func load(_ provider: Provider?, _ health: Bool) async {
-        guard let item = client.launch else { return }
         loading = true
         errorText = ""
         defer { loading = false }
+        guard let item = client.launch else {
+            errorText = L10n.t("overview.status.stopped")
+            return
+        }
         do {
             if let provider {
                 if !health {
@@ -290,7 +303,10 @@ struct ProviderPanel: View {
                 }
             }
             let fresh = try await item.api.providers(kind)
-            guard client.launch?.process === item.process else { return }
+            guard client.launch?.process === item.process else {
+                errorText = L10n.t("providers.interrupted")
+                return
+            }
             list = fresh
         } catch { errorText = LogEntry(error.localizedDescription).text }
     }

@@ -3,6 +3,23 @@ import ClashL10n
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum ConnectionPlaceholder: Equatable {
+    case loading, waiting, paused, filtered
+    case search(String)
+
+    init(hasSnapshot: Bool, paused: Bool, query: String, filter: ConnectionFilter) {
+        if !hasSnapshot && !paused {
+            self = .loading
+        } else if !query.isEmpty {
+            self = .search(query)
+        } else if filter != ConnectionFilter() {
+            self = .filtered
+        } else {
+            self = paused ? .paused : .waiting
+        }
+    }
+}
+
 struct Connections: View {
     @Bindable var client: Client
     @LocalState private var selected: String?
@@ -18,9 +35,12 @@ struct Connections: View {
     }
     var body: some View {
         if !client.running {
-            IdleArtwork(
-                client: client, title: L10n.t("requests.idle.title"),
-                note: L10n.t("requests.idle.note"))
+            EmptyState(
+                .feature(Page.connections.symbol), L10n.t("overview.status.stopped"),
+                note: L10n.t("requests.idle.note")
+            ) {
+                PowerButton(client: client)
+            }
         } else {
             let records = frozen ?? all
             let filtered = records.filter {
@@ -28,6 +48,7 @@ struct Connections: View {
                     && (client.connectionQuery.isEmpty
                         || $0.connection.searchable.localizedCaseInsensitiveContains(client.connectionQuery))
             }
+            let matching = filtered.filter { $0.ended == nil && client.ledger.live[$0.id] != nil }.map(\.id)
             let rows =
                 bySize
                 ? filtered.sorted {
@@ -41,10 +62,14 @@ struct Connections: View {
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
                     Text(L10n.t("count.connections", rows.count)).foregroundStyle(.secondary)
                     Spacer()
-                    Picker(L10n.t("requests.filter.sort"), selection: $bySize) {
-                        Text(L10n.t("requests.filter.newest")).tag(false)
-                        Text(L10n.t("requests.filter.byTraffic")).tag(true)
-                    }.labelsHidden().frame(width: 125)
+                    ChoiceMenu(
+                        title: bySize ? L10n.t("requests.filter.byTraffic") : L10n.t("requests.filter.newest")
+                    ) {
+                        Picker(L10n.t("requests.filter.sort"), selection: $bySize) {
+                            Text(L10n.t("requests.filter.newest")).tag(false)
+                            Text(L10n.t("requests.filter.byTraffic")).tag(true)
+                        }.pickerStyle(.inline)
+                    }.fixedSize()
                     Button {
                         frozen = frozen == nil ? all : nil
                     } label: {
@@ -52,52 +77,68 @@ struct Connections: View {
                             frozen == nil ? L10n.t("common.pause") : L10n.t("common.resume"),
                             systemImage: frozen == nil ? "pause.fill" : "play.fill")
                     }
-                }.padding(.horizontal, 20).padding(.vertical, 14)
+                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
                 HStack {
-                    Picker(L10n.t("requests.filter.protocol"), selection: $filter.network) {
-                        Text(L10n.t("requests.filter.allProtocols")).tag("")
-                        Text("TCP").tag("tcp")
-                        Text("UDP").tag("udp")
-                    }.labelsHidden().frame(width: 125)
-                    TextField(L10n.t("requests.filter.process"), text: $filter.process)
-                    TextField(L10n.t("requests.filter.policy"), text: $filter.policy)
+                    ChoiceMenu(
+                        title: filter.network.isEmpty
+                            ? L10n.t("requests.filter.allProtocols") : filter.network.uppercased()
+                    ) {
+                        Picker(L10n.t("requests.filter.protocol"), selection: $filter.network) {
+                            Text(L10n.t("requests.filter.allProtocols")).tag("")
+                            Text("TCP").tag("tcp")
+                            Text("UDP").tag("udp")
+                        }.pickerStyle(.inline)
+                    }.fixedSize()
+                    TextField(L10n.t("requests.filter.process"), text: $filter.process).modifier(FieldSurface())
+                    TextField(L10n.t("requests.filter.policy"), text: $filter.policy).modifier(FieldSurface())
                     Button(L10n.t("common.clear")) {
                         filter = ConnectionFilter()
                         client.connectionQuery = ""
                     }
                     Button(L10n.t("requests.action.exportRedacted")) { export(rows) }.disabled(rows.isEmpty)
-                    Button(L10n.t("requests.action.disconnectMatching"), role: .destructive) {
-                        pending = rows.filter { $0.ended == nil && client.ledger.live[$0.id] != nil }.map(\.id)
-                        confirm = !pending.isEmpty
-                    }.disabled(
-                        client.busy || !rows.contains { $0.ended == nil && client.ledger.live[$0.id] != nil })
-                    Button(L10n.t("requests.action.disconnectAll"), role: .destructive) {
-                        confirmAll = true
-                    }.disabled(client.busy || client.ledger.live.isEmpty)
-                }.textFieldStyle(.roundedBorder).padding(.horizontal, 20).padding(.bottom, 13)
-                    .confirmationDialog(
-                        L10n.t("count.disconnectMatchingConfirm", pending.count), isPresented: $confirm,
-                        titleVisibility: .visible
-                    ) {
-                        Button(L10n.t("count.disconnectMatchingButton", pending.count), role: .destructive) {
-                            disconnect(pending)
-                        }
+                    Menu {
+                        Button(
+                            L10n.t("requests.action.disconnectMatching") + "  (\(matching.count))",
+                            role: .destructive
+                        ) {
+                            pending = matching
+                            confirm = !pending.isEmpty
+                        }.disabled(matching.isEmpty)
+                        Button(
+                            L10n.t("requests.action.disconnectAll") + "  (\(client.ledger.live.count))",
+                            role: .destructive
+                        ) {
+                            confirmAll = true
+                        }.disabled(client.ledger.live.isEmpty)
+                    } label: {
+                        Label(L10n.t("requests.disconnectMenu"), systemImage: "xmark.circle")
+                    }.menuStyle(.borderlessButton).fixedSize().disabled(client.busy)
+                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(
+                    .bottom, 13
+                )
+                .confirmationDialog(
+                    L10n.t("count.disconnectMatchingConfirm", pending.count), isPresented: $confirm,
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.t("count.disconnectMatchingButton", pending.count), role: .destructive) {
+                        disconnect(pending)
                     }
-                    .confirmationDialog(
-                        L10n.t("count.disconnectAllConfirm", client.ledger.live.count), isPresented: $confirmAll,
-                        titleVisibility: .visible
-                    ) {
-                        Button(L10n.t("requests.action.disconnectAllButton"), role: .destructive) {
-                            client.disconnectAllConnections()
-                        }
+                }
+                .confirmationDialog(
+                    L10n.t("count.disconnectAllConfirm", client.ledger.live.count), isPresented: $confirmAll,
+                    titleVisibility: .visible
+                ) {
+                    Button(L10n.t("requests.action.disconnectAllButton"), role: .destructive) {
+                        client.disconnectAllConnections()
                     }
-                Divider()
+                }
+                Hairline()
                 Table(rows, selection: $selected) {
                     TableColumn(L10n.t("requests.table.destination")) { track in
                         HStack(spacing: 7) {
                             StatusDot(on: track.ended == nil)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(track.connection.host).fontWeight(.medium).lineLimit(1)
+                                Text(track.connection.host).lineLimit(1)
                                 Text(track.connection.displayProcess).font(.caption).foregroundStyle(.secondary)
                             }
                         }.padding(.vertical, 4)
@@ -109,10 +150,12 @@ struct Connections: View {
                         }.lineLimit(1)
                     }
                     TableColumn(L10n.t("requests.table.download")) { track in
-                        Text(bytes(track.connection.download)).monospacedDigit()
+                        Text(bytes(track.connection.download)).monospacedDigit().frame(
+                            maxWidth: .infinity, alignment: .trailing)
                     }.width(84)
                     TableColumn(L10n.t("requests.table.upload")) { track in
-                        Text(bytes(track.connection.upload)).monospacedDigit()
+                        Text(bytes(track.connection.upload)).monospacedDigit().frame(
+                            maxWidth: .infinity, alignment: .trailing)
                     }.width(84)
                     TableColumn("") { track in
                         if track.ended == nil {
@@ -123,27 +166,40 @@ struct Connections: View {
                             }
                             .buttonStyle(.borderless)
                             .help(L10n.t("requests.table.disconnectHelp"))
-                            .accessibilityLabel(L10n.t("requests.table.disconnectAccessibility", track.connection.host))
+                            .accessibilityLabel(
+                                L10n.t("requests.table.disconnectAccessibility", track.connection.host))
                         }
                     }.width(24)
                 }
-                .scrollContentBackground(.hidden)
+                .alternatingRowBackgrounds(.disabled).scrollContentBackground(.hidden)
                 .overlay {
                     if rows.isEmpty {
-                        ContentUnavailableView {
-                            Label(L10n.t("requests.empty.title"), systemImage: "arrow.left.arrow.right")
-                        } description: {
-                            Text(L10n.t("requests.empty.description"))
-                        } actions: {
-                            if client.builtIn && client.connectionQuery.isEmpty {
-                                Button(L10n.t("requests.empty.runLoopback")) { client.diagnose() }
-                                    .disabled(client.probe != nil)
+                        let state = ConnectionPlaceholder(
+                            hasSnapshot: client.stats != nil, paused: frozen != nil,
+                            query: client.connectionQuery, filter: filter)
+                        switch state {
+                        case .loading:
+                            ProgressView()
+                        case .search(let query):
+                            EmptyState(.noMatches, L10n.t("requests.empty.search", query))
+                        case .filtered:
+                            EmptyState(.noMatches, L10n.t("requests.empty.filtered"))
+                        case .waiting, .paused:
+                            EmptyState(
+                                .feature(Page.connections.symbol), L10n.t("requests.empty.title"),
+                                note: state == .paused
+                                    ? L10n.t("empty.paused") : L10n.t("requests.empty.description")
+                            ) {
+                                if client.builtIn && state == .waiting {
+                                    Button(L10n.t("requests.empty.runLoopback")) { client.diagnose() }
+                                        .disabled(client.probe != nil)
+                                }
                             }
                         }
                     }
                 }
                 if let track = rows.first(where: { $0.id == selected }) {
-                    Divider()
+                    Hairline()
                     Inspector(client: client, track: track)
                 }
             }
@@ -185,10 +241,12 @@ struct Inspector: View {
         let c = track.connection
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label(c.host, systemImage: "network").font(.headline).lineLimit(1)
+                Label(c.host, systemImage: "network").font(InterfaceFont.groupTitle).lineLimit(1)
                 Spacer()
                 Button(L10n.t("requests.inspector.copyHost")) { client.copy(c.host) }
-                if !client.builtIn { Button(L10n.t("requests.inspector.createRule")) { client.ruleTarget = c.host } }
+                if !client.builtIn {
+                    Button(L10n.t("requests.inspector.createRule")) { client.ruleTarget = c.host }
+                }
             }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 9) {
                 GridRow {
@@ -242,7 +300,7 @@ struct RulesPage: View {
             }
             VStack(spacing: 0) {
                 HStack {
-                    Text(L10n.t("count.rules", rows.count)).font(.headline)
+                    Text(L10n.t("count.rules", rows.count)).font(InterfaceFont.groupTitle)
                     Spacer()
                     ProviderButton(client: client, kind: .rules)
                     Toggle(L10n.t("rules.onlyMatched"), isOn: $hits).toggleStyle(.checkbox)
@@ -250,21 +308,23 @@ struct RulesPage: View {
                         Button(L10n.t("rules.newRule"), systemImage: "plus") { client.ruleTarget = "" }
                             .disabled(client.busy)
                     }
-                }.padding(.horizontal, 20).padding(.vertical, 15)
+                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
                 if client.builtIn {
                     Text(L10n.t("rules.builtInHint"))
                         .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(
                             .horizontal, 20
                         ).padding(.bottom, 10)
                 }
-                Divider()
+                Hairline()
                 Table(rows) {
                     TableColumn("#") { r in Text(String(r.index + 1)).foregroundStyle(.secondary) }.width(45)
                     TableColumn(L10n.t("rules.table.type")) { r in
                         Text(r.type).font(.system(.callout, design: .monospaced))
                     }.width(min: 95, ideal: 125)
                     TableColumn(L10n.t("rules.table.payload")) { r in
-                        Text(r.payload.isEmpty ? L10n.t("rules.table.payloadAll") : r.payload).textSelection(.enabled)
+                        Text(r.payload.isEmpty ? L10n.t("rules.table.payloadAll") : r.payload).textSelection(
+                            .enabled
+                        ).help(r.payload)
                     }
                     TableColumn(L10n.t("rules.table.policy")) { r in
                         Text(r.proxy).foregroundStyle(r.proxy == "REJECT" ? .orange : .primary)
@@ -287,15 +347,23 @@ struct RulesPage: View {
                         }
                     }.width(23)
                 }
-                .scrollContentBackground(.hidden)
+                .alternatingRowBackgrounds(.disabled).scrollContentBackground(.hidden)
                 .overlay {
                     if rows.isEmpty {
-                        if query.isEmpty && !hits {
-                            ContentUnavailableView(L10n.t("rules.empty.none"), systemImage: "arrow.triangle.branch")
-                        } else if hits && query.isEmpty {
-                            ContentUnavailableView(L10n.t("rules.empty.noHits"), systemImage: "arrow.triangle.branch")
+                        if client.rules.isEmpty, let failure = client.rulesFailure {
+                            EmptyState(.failure, L10n.t("rules.loadFailed"), note: failure) {
+                                Button(L10n.t("common.retry")) {
+                                    client.perform { await client.updateRules($0) }
+                                }.disabled(client.busy)
+                            }
+                        } else if !query.isEmpty {
+                            EmptyState(.noMatches, L10n.t("empty.search", query))
+                        } else if hits {
+                            EmptyState(.noMatches, L10n.t("rules.empty.noHits"))
                         } else {
-                            ContentUnavailableView.search(text: query)
+                            EmptyState(
+                                .feature(Page.rules.symbol), L10n.t("rules.empty.none"),
+                                note: L10n.t("rules.empty.note"))
                         }
                     }
                 }

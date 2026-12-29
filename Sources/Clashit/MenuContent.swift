@@ -3,7 +3,6 @@ import ClashL10n
 import SwiftUI
 
 struct MenuContent: View {
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.openWindow) private var openWindow
     let client: Client
 
@@ -21,30 +20,29 @@ struct MenuContent: View {
     var body: some View {
         // MenuBarExtra resizes an open panel around its center. Keep the top edge
         // anchored by giving each state the same footprint, including errors.
-        VStack(spacing: 12) {
-            Destination(client: client, compact: true).frame(height: 86)
-            traffic
-            Divider()
-            HStack(spacing: 8) {
-                KernelButton(client: client)
-                RoutePicker(client: client)
+        VStack(spacing: 10) {
+            HStack(spacing: 4) {
+                CoreStatus(client: client)
                 Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    Text(L10n.t("menubar.systemProxy")).font(.system(size: 12, weight: .medium))
-                    ProxySwitch(client: client).labelsHidden()
-                }.fixedSize()
+                RoutePicker(client: client).fixedSize()
+                KernelButton(client: client)
             }.frame(height: 32)
-            shortcuts.frame(height: 24)
-            Divider()
-            footer.frame(height: 22)
+            HStack {
+                ProxySwitch(client: client)
+                Spacer()
+                TunnelSwitch(client: client)
+            }.frame(height: 26)
+            Destination(client: client, compact: true).frame(height: 28)
+            Hairline()
+            traffic
+            shortcuts.frame(height: 28)
+            Hairline()
+            footer.frame(height: 28)
         }
         .lineLimit(1)
         .padding(.horizontal, 18)
         .frame(width: 396, height: 340)
-        .foregroundStyle(Ink.label).tint(Ink.blue)
-        .background(alignment: .top) {
-            LandscapeView(scene: client.landscape, night: scheme == .dark).equatable().frame(height: 126)
-        }.background(Ink.sheet)
+        .themedSheet()
         .onAppear { client.menuPopoverVisible = true }
         .onDisappear { client.menuPopoverVisible = false }
     }
@@ -60,7 +58,7 @@ struct MenuContent: View {
                     .foregroundStyle(Ink.quiet)
             }.font(.callout.monospacedDigit()).frame(height: 16)
             Group {
-                if let error = client.message {
+                if let error = client.message ?? client.inlineIssue?.text {
                     HStack(spacing: 6) {
                         Button {
                             show(.logs)
@@ -72,7 +70,7 @@ struct MenuContent: View {
                             }.foregroundStyle(.orange).contentShape(Rectangle())
                         }.buttonStyle(.plain).help(error)
                         Button {
-                            client.message = nil
+                            if client.message != nil { client.message = nil } else { client.inlineIssue = nil }
                         } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.quiet)
                         }.buttonStyle(.plain)
@@ -129,7 +127,8 @@ struct MenuContent: View {
             } label: {
                 menuLabel(L10n.t("menubar.proxies"), symbol: Page.nodes.symbol)
             }.disabled(client.busy || !client.running)
-                .help(client.running ? L10n.t("menubar.switchProxyHelp") : L10n.t("menubar.switchProxyDisabledHelp"))
+                .help(
+                    client.running ? L10n.t("menubar.switchProxyHelp") : L10n.t("menubar.switchProxyDisabledHelp"))
             Spacer(minLength: 0)
             Button {
                 client.connectionQuery = ""
@@ -139,11 +138,11 @@ struct MenuContent: View {
                 HStack(spacing: 6) {
                     Text(L10n.t("menubar.activeConnections"))
                     Text("\(client.ledger.live.count)").monospacedDigit().foregroundStyle(Ink.blue)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.right").font(.caption)
                 }.frame(height: 24).contentShape(Rectangle())
             }.disabled(!client.running)
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(InterfaceFont.toolbar)
         .foregroundStyle(Ink.sub)
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
     }
@@ -152,21 +151,20 @@ struct MenuContent: View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
             Text(title)
-            Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+            Image(systemName: "chevron.down").font(.caption)
         }.frame(height: 24).contentShape(Rectangle())
     }
 
     private func nodes(in group: Proxy) -> some View {
         Picker(group.name, selection: Binding(get: { group.now ?? "" }, set: { client.select(group.name, $0) })) {
             ForEach(group.all ?? [], id: \.self) { name in Text(name).tag(name) }
-        }.pickerStyle(.inline)
+        }.pickerStyle(.inline).disabled(client.switchingGroups.contains(group.name))
     }
 
     private var footer: some View {
         HStack {
             Button(L10n.t("menubar.openMainWindow")) { show(.home) }
             Spacer()
-            TunnelSwitch(client: client).controlSize(.mini)
             Button {
                 showSettings()
             } label: {
@@ -177,6 +175,6 @@ struct MenuContent: View {
             } label: {
                 Image(systemName: "rectangle.portrait.and.arrow.right")
             }.help(L10n.t("common.quit")).accessibilityLabel(L10n.t("common.quit"))
-        }.buttonStyle(.borderless)
+        }.buttonStyle(LightButtonStyle())
     }
 }

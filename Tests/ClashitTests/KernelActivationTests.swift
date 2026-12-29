@@ -36,7 +36,7 @@ import Testing
     #expect(!kernel.state.due(at: .distantFuture))
     for source in [KernelState.Source.managed, .external] {
         try kernel.select(source, externalPath: "/tmp/missing-kernel")
-        let view = NSHostingView(rootView: Preferences(client: client))
+        let view = NSHostingView(rootView: Preferences(client: client, initialTab: .network))
         view.frame = NSRect(x: 0, y: 0, width: 560, height: 640)
         view.layoutSubtreeIfNeeded()
         #expect(view.fittingSize.width == 560)
@@ -149,11 +149,15 @@ func kernelReplayOfficialUpdate() async throws {
     client.checkKernel(force: true)
     await client.kernelTask?.value
     guard let latest = manager.release else { throw Problem(manager.notice ?? "没有找到新版。") }
+    // The restart choice is presented only while Settings is visible.
+    client.markSettingsOpened()
     client.downloadKernel()
     await client.kernelTask?.value
     guard let pending = manager.state.pending else { throw Problem(manager.notice ?? "没有待应用内核。") }
     #expect(pending.version == latest.version && first.process.isRunning)
     #expect(client.kernelChoice && manager.selected == previous)
+    client.markSettingsClosed()
+    #expect(!client.kernelChoice && manager.state.pending == pending)
     try client.stop()
     try await client.start()
     #expect(KernelVersion(client.version) == previous.version && manager.state.pending == pending)

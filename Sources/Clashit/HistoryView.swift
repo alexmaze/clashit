@@ -21,22 +21,35 @@ struct UsagePage: View {
                 Text(client.active.displayName).foregroundStyle(Ink.sub).lineLimit(1)
                 Button(L10n.t("usage.clearHistory"), systemImage: "trash") { clear = true }.labelStyle(.iconOnly)
                     .help(L10n.t("usage.clearHistoryHelp"))
-            }.padding(.horizontal, 20).padding(.vertical, 14)
-            Divider()
-            if !errorText.isEmpty {
-                ContentUnavailableView(errorText, systemImage: "exclamationmark.triangle")
+            }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
+            Hairline()
+            let hasData = loaded && !snapshot.points.isEmpty
+            if hasData && !errorText.isEmpty {
+                HStack {
+                    Label(errorText, systemImage: "exclamationmark.triangle").lineLimit(2).help(errorText)
+                    Spacer()
+                    Button(L10n.t("common.retry")) { refresh += 1 }
+                }.foregroundStyle(Ink.sub).padding(.horizontal, 20).padding(.vertical, 8)
+            }
+            if !hasData && !errorText.isEmpty {
+                EmptyState(.failure, L10n.t("usage.loadFailed"), note: errorText) {
+                    Button(L10n.t("common.retry")) { refresh += 1 }
+                }
             } else if !loaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if snapshot.points.isEmpty {
-                IdleArtwork(
-                    client: client, title: L10n.t("usage.empty.title"),
-                    note: client.running ? L10n.t("usage.empty.runningNote") : L10n.t("usage.empty.stoppedNote"))
+                EmptyState(
+                    .feature(Page.usage.symbol), L10n.t("usage.empty.title"),
+                    note: client.running ? L10n.t("usage.empty.runningNote") : L10n.t("usage.empty.stoppedNote")
+                ) {
+                    if !client.running { PowerButton(client: client) }
+                }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 13) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(bytes(snapshot.download + snapshot.upload)).font(
-                                .system(size: 31, weight: .semibold)
+                                .system(size: 23, weight: .regular)
                             ).monospacedDigit()
                             Spacer()
                             if let start = snapshot.points.first?.id, let end = snapshot.points.last?.id {
@@ -51,19 +64,21 @@ struct UsagePage: View {
                         }.monospacedDigit()
                         Chart(snapshot.points) { point in
                             BarMark(
-                                x: .value(L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
+                                x: .value(
+                                    L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
                                 y: .value(L10n.t("overview.download"), Double(point.download) / 1_048_576),
                                 width: .ratio(0.6)
                             ).foregroundStyle(Ink.down)
                             BarMark(
-                                x: .value(L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
+                                x: .value(
+                                    L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
                                 y: .value(L10n.t("overview.upload"), Double(point.upload) / 1_048_576),
                                 width: .ratio(0.6)
                             ).foregroundStyle(Ink.up)
                         }.chartYAxisLabel("MB").frame(height: 157).padding(.vertical, 8)
-                        Divider()
+                        Hairline()
                         HStack {
-                            Text(L10n.t("usage.ranking.title")).font(.headline)
+                            Text(L10n.t("usage.ranking.title")).font(InterfaceFont.groupTitle)
                             Spacer()
                             Picker(L10n.t("dimension.label"), selection: $client.usageDimension) {
                                 ForEach(TrafficDimension.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -78,7 +93,7 @@ struct UsagePage: View {
                             } label: {
                                 VStack(spacing: 7) {
                                     HStack {
-                                        Text(TrafficLabel.localized(row.id)).fontWeight(.medium).lineLimit(1)
+                                        Text(TrafficLabel.localized(row.id)).lineLimit(1)
                                         Spacer()
                                         Text(L10n.t("count.requests", row.count)).foregroundStyle(.secondary)
                                         Text("↓ " + bytes(row.download)).frame(width: 105, alignment: .trailing)
@@ -110,6 +125,7 @@ struct UsagePage: View {
         }
         .task(id: "\(client.active.id)-\(range)-\(client.usageDimension)-\(client.running)-\(refresh)") {
             loaded = false
+            errorText = ""
             repeat {
                 do {
                     let data = try await client.history.read(
@@ -128,47 +144,24 @@ struct UsagePage: View {
     }
 }
 
-struct IdleArtwork: View {
-    let client: Client
-    let title: String
-    let note: String
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        VStack(spacing: 12) {
-            LandscapeView(scene: .summit, night: scheme == .dark)
-                .frame(width: 320, height: 123).offset(x: -45)
-                .frame(width: 224, height: 123)
-                .mask {
-                    EllipticalGradient(
-                        stops: [
-                            .init(color: .black, location: 0), .init(color: .black, location: 0.58),
-                            .init(color: .clear, location: 1),
-                        ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
-                }
-                .accessibilityHidden(true)
-            Text(title).font(.system(size: 20, weight: .semibold))
-            Text(note).foregroundStyle(Ink.sub).multilineTextAlignment(.center).lineSpacing(4)
-                .frame(maxWidth: 340).fixedSize(horizontal: false, vertical: true)
-            if !client.running { PowerButton(client: client).controlSize(.large).padding(.top, 7) }
-        }.padding(.bottom, 34).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-    }
-}
-
 struct OfflineView: View {
+    @AppStorage("nodeLayout") private var layout = NodeLayout.list
     let client: Client
     let rules: Bool
     var body: some View {
         if let data = client.offline {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Label(L10n.t("offline.badge"), systemImage: "eye").font(.callout.weight(.medium))
+                    Label(L10n.t("offline.badge"), systemImage: "eye").font(.callout)
                         .foregroundStyle(Ink.active)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(Ink.tone, in: Capsule())
-                    Text(L10n.t("offline.readOnly", client.active.displayName)).foregroundStyle(Ink.sub).lineLimit(1)
+                    Text(L10n.t("offline.readOnly", client.active.displayName)).foregroundStyle(Ink.sub).lineLimit(
+                        1)
                     Spacer()
-                    PowerButton(client: client)
+                    if !rules { NodeLayoutPicker(layout: $layout) }
+                    PowerButton(client: client).buttonStyle(.borderedProminent).tint(Ink.active)
                 }.padding(.horizontal, 20).padding(.vertical, 13)
-                Divider()
+                Hairline()
                 let query = client.filter
                 let indices = data.rules.indices.filter {
                     query.isEmpty || data.rules[$0].localizedCaseInsensitiveContains(query)
@@ -188,11 +181,12 @@ struct OfflineView: View {
                 if rules ? indices.isEmpty : groups.isEmpty && matchingProviders.isEmpty && matchingServers.isEmpty
                 {
                     if !query.isEmpty {
-                        ContentUnavailableView.search(text: query)
+                        EmptyState(.noMatches, L10n.t("empty.search", query))
                     } else {
-                        ContentUnavailableView(
+                        EmptyState(
+                            .feature(rules ? Page.rules.symbol : Page.nodes.symbol),
                             rules ? L10n.t("offline.emptyRules") : L10n.t("offline.emptyGroups"),
-                            systemImage: client.page.symbol)
+                            note: L10n.t("offline.emptyNote"))
                     }
                 } else {
                     ScrollView {
@@ -214,13 +208,13 @@ struct OfflineView: View {
                                                     : L10n.t("offline.rule.subscription"))
                                         ).foregroundStyle(Ink.active)
                                     }.padding(.vertical, 4)
-                                    Divider()
+                                    Hairline()
                                 }
                             } else {
                                 ForEach(groups.indices, id: \.self) { i in
                                     let group = groups[i]
                                     HStack {
-                                        Text(group.name).font(.headline)
+                                        Text(group.name).font(InterfaceFont.groupTitle)
                                         Text(
                                             [
                                                 "select": L10n.t("offline.groupType.select"),
@@ -255,20 +249,25 @@ struct OfflineView: View {
         } else if client.previewLoading {
             ProgressView(L10n.t("offline.loading")).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            IdleArtwork(client: client, title: L10n.t("offline.error.title"), note: L10n.t("offline.error.note"))
+            EmptyState(.failure, L10n.t("offline.error.title"), note: L10n.t("offline.error.note")) {
+                HStack {
+                    PowerButton(client: client).buttonStyle(.bordered)
+                    Button(Page.profiles.title) { client.page = .profiles }
+                }
+            }
         }
     }
     func members(_ names: [String], providers: [String]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: layout.columns, spacing: layout == .list ? 2 : 10) {
             ForEach(names.indices, id: \.self) { i in
                 Label(names[i], systemImage: "circle.dotted").lineLimit(1).help(names[i])
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(13).background(
-                        Ink.tone, in: RoundedRectangle(cornerRadius: 11))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(layout == .list ? 8 : 12).background(
+                        layout == .list ? Color.clear : Ink.tone, in: RoundedRectangle(cornerRadius: 8))
             }
             ForEach(providers, id: \.self) { provider in
                 Label(L10n.t("offline.providerLabel", provider), systemImage: "icloud").foregroundStyle(Ink.sub)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(13).background(
-                        Ink.tone, in: RoundedRectangle(cornerRadius: 11))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(layout == .list ? 8 : 12).background(
+                        layout == .list ? Color.clear : Ink.tone, in: RoundedRectangle(cornerRadius: 8))
             }
         }
     }

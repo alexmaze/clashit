@@ -214,7 +214,9 @@ extension Client {
         let exclusions = tunnel.networks
         _ = try NetworkPrefix.routes(excluding: exclusions)
         try Configuration.audit(active, port: port, tunnel: true).requireReady()
-        guard running, launch?.process.isRunning == true else { throw Problem(L10n.t("error.tunnel.startCoreFirst")) }
+        guard running, launch?.process.isRunning == true else {
+            throw Problem(L10n.t("error.tunnel.startCoreFirst"))
+        }
         let original = mode
         let adapter = Adapter.current()
         let token = try proxy.suspendForTunnel(port: port)
@@ -233,7 +235,8 @@ extension Client {
                 try await restart(original)
                 try resumeProxy(token, adapter: adapter)
             } catch {
-                throw Problem(L10n.t("error.tunnel.restoreError", cause.localizedDescription, error.localizedDescription))
+                throw Problem(
+                    L10n.t("error.tunnel.restoreError", cause.localizedDescription, error.localizedDescription))
             }
             throw cause
         }
@@ -282,7 +285,7 @@ struct TunnelSwitch: View {
     let client: Client
     var body: some View {
         Toggle("TUN", isOn: Binding(get: { client.tunnel.active }, set: { _ in client.toggleTunnel() }))
-            .toggleStyle(.switch).controlSize(.small)
+            .toggleStyle(CompactSwitchStyle())
             .disabled(!client.running || client.busy)
             .help(L10n.t("tun.switchHelp"))
     }
@@ -333,8 +336,10 @@ struct TunnelSettings: View {
                     Button(L10n.t("tun.settings.openLoginItems")) { SMAppService.openSystemSettingsLoginItems() }
                 }
             }
-            TextField(L10n.t("tun.settings.exclusionsLabel"), text: $tunnel.exclusions, prompt: Text("203.0.113.0/24"))
-                .disabled(tunnel.active || client.busy)
+            TextField(
+                L10n.t("tun.settings.exclusionsLabel"), text: $tunnel.exclusions, prompt: Text("203.0.113.0/24")
+            )
+            .disabled(tunnel.active || client.busy)
             Text(L10n.t("tun.settings.exclusionsNote"))
                 .font(.callout).foregroundStyle(.secondary)
         }.onAppear { tunnel.refresh() }.onChange(of: phase) { tunnel.refresh() }

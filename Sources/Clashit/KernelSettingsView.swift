@@ -87,11 +87,6 @@ struct KernelSettingsView: View {
                     do { client.port = try Engine.freePort() } catch { client.report(error) }
                 }
             }.disabled(client.running || client.busy)
-        }.confirmationDialog(L10n.t("kernel.confirm.title"), isPresented: $client.kernelChoice) {
-            Button(L10n.t("kernel.settings.restartAndApply")) { client.restartWithPendingKernel() }
-            Button(L10n.t("kernel.confirm.nextStart"), role: .cancel) {}
-        } message: {
-            Text(L10n.t("kernel.confirm.message", kernel.state.pending?.version.description ?? ""))
         }
     }
 

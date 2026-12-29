@@ -95,13 +95,7 @@
 "outlet.reject" = "Reject";
 "outlet.directShort" = "Direct";
 
-/* MARK: - Accents, Appearance & Takeover */
-"accent.blue" = "Alpine";
-"accent.jade" = "Jade";
-"accent.violet" = "Violet";
-"accent.amber" = "Amber";
-"accent.rose" = "Rose";
-"accent.graphite" = "Graphite";
+/* MARK: - Appearance & Takeover */
 
 "appearance.system" = "System";
 "appearance.light" = "Light";
@@ -220,8 +214,7 @@
 "overview.copyAddressHelp" = "Copy proxy address";
 
 /* MARK: - Requests & Rules */
-"requests.idle.title" = "Waiting for Connections";
-"requests.idle.note" = "Start the core to inspect app requests, actual outbound proxies, and matched routing rules.";
+"requests.idle.note" = "Start the core to see app requests, their routes and matching rules.";
 "requests.filter.status" = "Status";
 "requests.filter.active" = "Active";
 "requests.filter.withRecent" = "With Recent";
@@ -242,8 +235,8 @@
 "requests.table.upload" = "Upload";
 "requests.table.disconnectHelp" = "Close connection";
 "requests.table.disconnectAccessibility" = "Close %@";
-"requests.empty.title" = "No Matching Connections";
-"requests.empty.description" = "Shows connections routed through Mihomo. Switch to With Recent to view closed connections.";
+"requests.empty.title" = "Waiting for Connections";
+"requests.empty.description" = "Connections appear here when an app sends a request through the proxy.";
 "requests.empty.runLoopback" = "Run Loopback Test";
 "requests.job.disconnectMatching" = "Closing matching connections";
 "requests.toast.disconnectedResult" = "Closed %lld · Failed %lld";
@@ -1020,3 +1013,38 @@
 "activation.error.networkChangedCheckTakeover" = "Network changed; verify routing status.";
 "activation.error.networkOrProxyOwnershipChanged" = "Network or proxy ownership changed; network settings were not overwritten.";
 "activation.error.nodeVerifyChanged" = "Network or profile changed; please verify again.";
+
+"theme.name" = "Color Theme";
+"theme.standard" = "Clashit Default";
+"settings.tabs.appearanceShort" = "Appearance";
+"settings.tabs.aboutShort" = "About";
+"settings.tabs.general" = "General";
+"settings.tabs.network" = "Network & Core";
+"overview.defaultOutlet" = "Default Route";
+"overview.lastKnown" = "Last confirmed";
+"proxies.layout.list" = "List view";
+"proxies.layout.grid" = "Grid view";
+"requests.disconnectMenu" = "Close Connections";
+"feedback.route" = "Could not confirm the switch to “%@”. Check the current route.";
+"feedback.logs" = "View Logs";
+"feedback.dismiss" = "Dismiss";
+"feedback.retry" = "Check Again";
+"settings.tabs.label" = "Settings category";
+
+/* MARK: - Empty states */
+"empty.search" = "No results for “%@”";
+"empty.paused" = "Updates are paused. Select Resume to see new entries.";
+"common.retry" = "Retry";
+"requests.empty.search" = "No connections match “%@”";
+"requests.empty.filtered" = "No connections match these filters";
+"rules.empty.note" = "Check the active profile in Profiles for routing rules.";
+"rules.loadFailed" = "Couldn’t Load Routing Rules";
+"rules.unavailable" = "The core did not return any rule data. Try again shortly.";
+"usage.loadFailed" = "Couldn’t Load Traffic History";
+"proxies.empty.note" = "Check the active profile in Profiles for available proxy groups and nodes.";
+"proxies.empty.filtered" = "No nodes to show in this group";
+"offline.emptyNote" = "View or switch the active profile in Profiles.";
+"logs.empty.note" = "Logs appear here as the core runs or the configuration changes.";
+"logs.empty.filtered" = "No logs at this level";
+"providers.loadFailed" = "Couldn’t Load Providers";
+"providers.interrupted" = "The core changed while loading. Reopen this window.";

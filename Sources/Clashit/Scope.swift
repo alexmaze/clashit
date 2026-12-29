@@ -80,9 +80,9 @@ struct Scope: View {
                     context.fill(
                         area,
                         with: .linearGradient(
-                            Gradient(colors: [color.opacity(0.24), color.opacity(0.014)]),
+                            Gradient(colors: [color.opacity(0.10), color.opacity(0.014)]),
                             startPoint: .zero, endPoint: .init(x: 0, y: h)))
-                    context.stroke(line, with: .color(color), lineWidth: compact ? 1.4 : 1.75)
+                    context.stroke(line, with: .color(color), lineWidth: compact ? 1.25 : 1.5)
                     let p = marker ?? prev
                     context.fill(
                         Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)),
@@ -101,7 +101,10 @@ struct Scope: View {
                     Text("↓ " + rate(item.down)).foregroundStyle(Ink.down)
                     Text("↑ " + rate(item.up)).foregroundStyle(Ink.up)
                 }.font(.callout.monospacedDigit()).padding(10).frame(width: 123)
-                    .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    .background {
+                        RoundedRectangle(cornerRadius: 8).fill(Ink.rail).shadow(
+                            color: .black.opacity(0.18), radius: 7, y: 3)
+                    }
                     .position(x: min(w - 62, max(62, position(item, end, w) + 75)), y: h / 2).allowsHitTesting(
                         false)
             }

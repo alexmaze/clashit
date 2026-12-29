@@ -30,7 +30,7 @@ struct PendingVersions: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label(L10n.t("pending.header", client.library.pending.count), systemImage: "tray.full")
-                        .font(.headline)
+                        .font(InterfaceFont.groupTitle)
                     Spacer()
                     Text(
                         client.library.current == nil
@@ -43,7 +43,7 @@ struct PendingVersions: View {
                         HStack(spacing: 12) {
                             Symbol(item.needsSource ? "arrow.down.doc" : "doc.text.magnifyingglass", 34)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(p.displayName).font(.headline).lineLimit(1)
+                                Text(p.displayName).font(InterfaceFont.groupTitle).lineLimit(1)
                                 Text(item.reason ?? L10n.t("pending.awaitingReview", L10n.date(item.received)))
                                     .font(.callout)
                                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -138,7 +138,7 @@ struct ProfileReview: View {
             HStack(spacing: 12) {
                 Symbol("doc.text.magnifyingglass", 42)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(profile.displayName).font(.title2.bold()).lineLimit(1)
+                    Text(profile.displayName).font(InterfaceFont.sheetTitle).lineLimit(1)
                     Text(
                         (profile.subscription == nil
                             ? L10n.t("profiles.kind.localFull") : L10n.t("profiles.kind.subscription"))
@@ -189,7 +189,7 @@ struct ProfileReview: View {
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                }.lineSpacing(2).frame(maxWidth: .infinity, alignment: .leading).padding(14)
             }.background(Ink.tone.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
             if let audit, audit.needsConsent, !audit.blocked, let dns = audit.listener {
                 Toggle(isOn: $consent) {
@@ -249,13 +249,13 @@ struct ProfileReview: View {
     private func rows(_ entries: [ConfigFinding]) -> some View {
         LazyVStack(alignment: .leading, spacing: 9) {
             ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
-                if index > 0 { Divider() }
+                if index > 0 { Hairline() }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(entry.key).font(.system(.callout, design: .monospaced)).frame(
                         width: 180, alignment: .leading)
                     Text(entry.detail).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Text(entry.kind.title).font(.caption.bold())
+                    Text(entry.kind.title).font(.caption.weight(.medium))
                         .foregroundStyle(
                             entry.kind == .conflict || entry.kind == .review
                                 ? Color.orange : entry.kind == .original ? Color.secondary : Ink.blue)
@@ -266,15 +266,15 @@ struct ProfileReview: View {
 
     @ViewBuilder private var evidence: some View {
         if let id = profile.revision, let record = client.library.evidence[id] {
-            Text(L10n.t("review.evidence.lastPassed", L10n.date(record.when))).font(.headline)
+            Text(L10n.t("review.evidence.lastPassed", L10n.date(record.when))).font(InterfaceFont.groupTitle)
             if record.network != client.network.adapter.identity {
                 Text(L10n.t("review.evidence.networkChanged")).foregroundStyle(.orange)
             }
             ForEach(record.checks, id: \.self) { Text($0).textSelection(.enabled) }
         } else {
-            ContentUnavailableView(
-                L10n.t("review.evidence.noneTitle"), systemImage: "network",
-                description: Text(L10n.t("review.evidence.noneDescription")))
+            EmptyState(
+                .feature("network"), L10n.t("review.evidence.noneTitle"),
+                note: L10n.t("review.evidence.noneDescription"), compact: true)
         }
     }
 }

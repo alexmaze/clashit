@@ -15,30 +15,30 @@ struct Profiles: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Label(L10n.t("profiles.libraryTitle"), systemImage: "lock.shield.fill").font(.title3.weight(.semibold))
+                    Label(L10n.t("profiles.libraryTitle"), systemImage: "lock.shield.fill").font(
+                        InterfaceFont.sectionTitle)
                     Spacer()
                     Button(L10n.t("profiles.importFile"), systemImage: "folder", action: client.chooseFile)
-                    Button(L10n.t("command.addSubscription"), systemImage: "link") { client.showSubscription = true }
-                        .buttonStyle(.borderedProminent)
+                    Button(L10n.t("command.addSubscription"), systemImage: "link") {
+                        client.showSubscription = true
+                    }
+
                     Button {
                         client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
                     } label: {
                         Image(systemName: "square.and.pencil")
                     }.help(L10n.t("profiles.newYAMLHelp")).accessibilityLabel(L10n.t("profiles.newYAMLHelp"))
-                }.controlSize(.large).disabled(client.busy || !client.canSave)
+                }.buttonStyle(LightButtonStyle()).disabled(client.busy || !client.canSave)
                 PendingVersions(client: client)
                 if client.profiles.isEmpty && client.library.pending.isEmpty {
-                    Panel(padding: 30) {
-                        VStack(spacing: 14) {
-                            Symbol("doc.badge.plus", 48)
-                            Text(L10n.t("profiles.empty.title")).font(.title2.weight(.semibold))
-                            Text(L10n.t("profiles.empty.note"))
-                                .foregroundStyle(.secondary)
-                            Button(L10n.t("profiles.empty.createFromExample")) {
-                                client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
-                            }.controlSize(.large)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 40)
-                    }
+                    EmptyState(
+                        .feature("doc.badge.plus"), L10n.t("profiles.empty.title"),
+                        note: L10n.t("profiles.empty.note")
+                    ) {
+                        Button(L10n.t("profiles.empty.createFromExample")) {
+                            client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
+                        }.disabled(client.busy || !client.canSave)
+                    }.padding(.vertical, 40)
                 }
                 ForEach(client.profiles) { profile in
                     let active = client.active.id == profile.id
@@ -47,9 +47,9 @@ struct Profiles: View {
                             HStack(spacing: 12) {
                                 Symbol(
                                     profile.subscription == nil ? "doc.text.fill" : "link",
-                                    38)
+                                    30)
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(profile.displayName).font(.headline).lineLimit(1)
+                                    Text(profile.displayName).font(InterfaceFont.groupTitle).lineLimit(1)
                                     Text(
                                         (profile.subscription == nil
                                             ? L10n.t("profiles.kind.local") : L10n.t("profiles.kind.subscription"))
@@ -70,9 +70,15 @@ struct Profiles: View {
                                     Button {
                                         client.subscribe(url, replacing: profile)
                                     } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                    }.help(L10n.t("profiles.action.refreshSubscription"))
-                                        .accessibilityLabel(L10n.t("profiles.action.refreshSubscription"))
+                                        if client.updatingProfile == profile.id {
+                                            ProgressView().controlSize(.small)
+                                        } else {
+                                            Image(systemName: "arrow.clockwise")
+                                        }
+                                    }.buttonStyle(LightButtonStyle()).help(
+                                        L10n.t("profiles.action.refreshSubscription")
+                                    )
+                                    .accessibilityLabel(L10n.t("profiles.action.refreshSubscription"))
                                 }
                                 Menu {
                                     let older = client.library.history.filter { $0.id == profile.id }
@@ -104,7 +110,8 @@ struct Profiles: View {
                                         client.install(copy)
                                     }
                                     Divider()
-                                    Button(L10n.t("profiles.menu.delete"), systemImage: "trash", role: .destructive) {
+                                    Button(L10n.t("profiles.menu.delete"), systemImage: "trash", role: .destructive)
+                                    {
                                         toDelete = profile
                                     }
                                     .disabled(active && client.running)
@@ -140,7 +147,7 @@ struct Profiles: View {
                                 }
                             }
                             if let quota = profile.quota {
-                                Divider()
+                                Hairline()
                                 HStack {
                                     Text(
                                         L10n.t("profiles.quota.used", bytes(quota.used))
@@ -175,8 +182,8 @@ struct Profiles: View {
         }
         .sheet(item: $toRename) { item in
             VStack(alignment: .leading, spacing: 16) {
-                Text(L10n.t("profiles.renameSheet.title")).font(.title2.bold())
-                TextField(L10n.t("profiles.renameSheet.field"), text: $renameInput).textFieldStyle(.roundedBorder)
+                Text(L10n.t("profiles.renameSheet.title")).font(InterfaceFont.sheetTitle)
+                TextField(L10n.t("profiles.renameSheet.field"), text: $renameInput).modifier(FieldSurface())
                 Text(L10n.t("profiles.renameSheet.note")).font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Spacer()
@@ -187,24 +194,26 @@ struct Profiles: View {
                     }.keyboardShortcut(.defaultAction)
                         .disabled(renameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }.padding(22).frame(width: 400)
+            }.padding(22).frame(width: 400).themedSheet()
         }
         .sheet(item: $toEditURL) { item in
             let parsed = URL(string: urlInput.trimmingCharacters(in: .whitespacesAndNewlines))
             VStack(alignment: .leading, spacing: 16) {
-                Text(L10n.t("profiles.editURLSheet.title")).font(.title2.bold())
+                Text(L10n.t("profiles.editURLSheet.title")).font(InterfaceFont.sheetTitle)
                 HStack(spacing: 8) {
                     if revealURL {
-                        TextField("https://…", text: $urlInput).textFieldStyle(.roundedBorder)
+                        TextField("https://…", text: $urlInput).modifier(FieldSurface())
                     } else {
-                        SecureField("https://…", text: $urlInput).textFieldStyle(.roundedBorder)
+                        SecureField("https://…", text: $urlInput).modifier(FieldSurface())
                     }
                     Button {
                         revealURL.toggle()
                     } label: {
                         Image(systemName: revealURL ? "eye.slash" : "eye")
                     }.buttonStyle(.borderless)
-                        .help(revealURL ? L10n.t("profiles.editURLSheet.hideURL") : L10n.t("profiles.editURLSheet.showURL"))
+                        .help(
+                            revealURL
+                                ? L10n.t("profiles.editURLSheet.hideURL") : L10n.t("profiles.editURLSheet.showURL"))
                 }
                 Text(L10n.t("profiles.editURLSheet.note")).font(.callout).foregroundStyle(.secondary)
                 HStack {
@@ -218,7 +227,7 @@ struct Profiles: View {
                     }.keyboardShortcut(.defaultAction)
                         .disabled(parsed?.scheme?.lowercased() != "https" || parsed?.host == nil)
                 }
-            }.padding(22).frame(width: 440)
+            }.padding(22).frame(width: 440).themedSheet()
         }
     }
 }
@@ -234,14 +243,15 @@ struct Editor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                Text(L10n.t("editor.title")).font(.title2.weight(.semibold))
+                Text(L10n.t("editor.title")).font(InterfaceFont.sheetTitle)
                 Spacer()
                 Text("YAML   ·   " + bytes(draft.yaml.utf8.count)).foregroundStyle(.secondary)
             }
-            TextField(L10n.t("editor.nameField"), text: $draft.name).textFieldStyle(.roundedBorder).controlSize(.large)
+            TextField(L10n.t("editor.nameField"), text: $draft.name).modifier(FieldSurface()).controlSize(
+                .large)
             YAMLSource(source: $draft.yaml)
                 .autocorrectionDisabled().padding(8)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .background(Ink.tone, in: RoundedRectangle(cornerRadius: 10))
             if draft.subscription != nil {
                 Text(L10n.t("editor.subscriptionCopyNote")).foregroundStyle(.orange)
             }
@@ -256,8 +266,9 @@ struct Editor: View {
                     client.message = nil
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
-                Button(draft.subscription == nil ? L10n.t("editor.saveAndReview") : L10n.t("editor.saveCopyAndReview"))
-                {
+                Button(
+                    draft.subscription == nil ? L10n.t("editor.saveAndReview") : L10n.t("editor.saveCopyAndReview")
+                ) {
                     client.message = nil
                     draft.updated = Date()
                     if draft.subscription != nil {
@@ -317,7 +328,7 @@ struct RuleEditor: View {
         let parts = [type, payload, policy] + (isCIDR && noResolve ? ["no-resolve"] : [])
         let rule = parts.joined(separator: ",")
         VStack(alignment: .leading, spacing: 17) {
-            Text(L10n.t("ruleEditor.title")).font(.title2.bold())
+            Text(L10n.t("ruleEditor.title")).font(InterfaceFont.sheetTitle)
             Picker(L10n.t("ruleEditor.type"), selection: $type) {
                 ForEach(
                     [
@@ -326,7 +337,7 @@ struct RuleEditor: View {
                     ], id: \.self
                 ) { Text($0).tag($0) }
             }
-            TextField(L10n.t("ruleEditor.payload"), text: $input).textFieldStyle(.roundedBorder)
+            TextField(L10n.t("ruleEditor.payload"), text: $input).modifier(FieldSurface())
             if isCIDR {
                 Toggle(L10n.t("ruleEditor.noResolve"), isOn: $noResolve)
                     .help(L10n.t("ruleEditor.noResolveHelp"))

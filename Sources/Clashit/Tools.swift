@@ -60,9 +60,10 @@ struct ToolsPage: View {
                     VStack(alignment: .leading, spacing: 12) {
                         SectionTitle(L10n.t("tools.loopback.title"), "arrow.triangle.2.circlepath") {
                             Button(
-                                client.probe == nil ? L10n.t("tools.loopback.start") : L10n.t("tools.loopback.running")
+                                client.probe == nil
+                                    ? L10n.t("tools.loopback.start") : L10n.t("tools.loopback.running")
                             ) { client.diagnose() }
-                                .disabled(!client.builtIn || client.probe != nil || client.busy)
+                            .disabled(!client.builtIn || client.probe != nil || client.busy)
                         }
                         Text(
                             client.builtIn
@@ -101,7 +102,7 @@ struct ToolsPage: View {
                             Text(duration).foregroundStyle(.secondary)
                         }
                         HStack {
-                            TextField(L10n.t("tools.dns.hostname"), text: $host).textFieldStyle(.roundedBorder)
+                            TextField(L10n.t("tools.dns.hostname"), text: $host).modifier(FieldSurface())
                                 .onSubmit(lookup)
                             Button(L10n.t("tools.dns.query"), action: lookup)
                                 .disabled(loading || host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -132,7 +133,7 @@ struct ToolsPage: View {
             return
         }
         if client.running {
-            client.perform { item in
+            client.perform(.diagnostics) { item in
                 status = L10n.t("tools.coreCheck.online", try await item.api.version())
             }
         } else {
@@ -183,7 +184,7 @@ struct InterfacePanel: View {
                     Text(info.name.isEmpty ? L10n.t("common.disconnected") : L10n.t("common.connected"))
                         .foregroundStyle(Ink.sub).font(.callout)
                 }
-                Divider()
+                Hairline()
                 PairRow(L10n.t("tools.interface.name")) {
                     HStack(spacing: 7) {
                         StatusDot(on: !info.name.isEmpty)

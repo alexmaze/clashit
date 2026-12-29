@@ -49,17 +49,6 @@ import Testing
     #expect(Outlet(mode: .rule, rules: [], proxies: [:], fallback: nil).destination == "DIRECT")
 }
 
-@Test func landscapesUseLocalNamesAndCodes() {
-    #expect(Landscape(node: "🇭🇰 优选 03") == .harbour)
-    #expect(Landscape(node: "新加坡 A") == .bay)
-    #expect(Landscape(node: "HK01 / 低延迟") == .harbour)
-    #expect(Landscape(node: "sgp02") == .bay)
-    #expect(Landscape(node: "sFo-02") == .pacific)
-    #expect(Landscape(node: "DE 01") == .alps)
-    #expect(Landscape(node: "东京 01") == .summit)
-    #expect(Landscape(node: "business") == .summit)
-}
-
 @Test func appRatesTrackLiveProcessesAndElapsedTime() throws {
     func snapshot(_ n: Int) throws -> Statistics {
         try JSONDecoder().decode(

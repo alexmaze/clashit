@@ -5,15 +5,141 @@ import Testing
 
 @testable import Clashit
 
-@MainActor @Test func allAccentPalettesAreOpaque() {
-    for choice in Accent.allCases {
+@MainActor @Test func toolbarSelectionFillsTheHoverBounds() throws {
+    _ = NSApplication.shared
+    func render<V: View>(_ view: V) throws -> NSBitmapImageRep {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+    }
+
+    // Use a transparent label so only the highlight and its shadow contribute pixels.
+    for width: CGFloat in [24, 70] {
+        let label = Color.clear.frame(width: width, height: 26)
+        let selected = try render(Button(action: {}) { label }.buttonStyle(LightButtonStyle(selected: true)))
+        let hover = try render(
+            label.padding(.horizontal, 4).frame(minWidth: 28, minHeight: 28)
+                .softSelection(false, hovered: true))
+        let both = try render(
+            label.padding(.horizontal, 4).frame(minWidth: 28, minHeight: 28)
+                .softSelection(true, hovered: true))
+        #expect(selected.size == hover.size)
+        #expect(selected.size == both.size)
+        let x = selected.pixelsWide / 2
+        let y = selected.pixelsHigh / 2
+        for (i, j) in [(0, y), (2 * x - 1, y), (x, 0), (x, 2 * y - 1)] {
+            let fill = try #require(selected.colorAt(x: i, y: j))
+            #expect(fill.alphaComponent > 0.95)
+            #expect(try #require(hover.colorAt(x: i, y: j)).alphaComponent > 0.02)
+            #expect(both.colorAt(x: i, y: j) == fill)
+        }
+    }
+}
+
+@MainActor @Test func allThemePalettesAreOpaque() {
+    #expect(ColorTheme.allCases.count == 11)
+    for choice in ColorTheme.allCases {
+        let palette = choice.palette
         for name in [NSAppearance.Name.aqua, .darkAqua] {
             NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
-                #expect(NSColor(choice.sidebar).alphaComponent == 1)
-                #expect(NSColor(choice.ink).alphaComponent == 1)
+                for color in [
+                    palette.surface, palette.rail, palette.selected, palette.text,
+                    palette.accent, palette.upload,
+                ] {
+                    #expect(NSColor(color.color).alphaComponent == 1)
+                }
             }
         }
     }
+}
+
+@MainActor @Test func legacyAccentCannotOverrideTheme() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let theme = Theme(defaults: defaults)
+    #expect(theme.choice == .standard)
+    for legacy in ["霁蓝", "rose"] {
+        defaults.set(legacy, forKey: "accent")
+        theme.choice = .dracula
+        let migrated = Theme(defaults: defaults)
+        #expect(migrated.choice == .dracula)
+        #expect(migrated.palette.accent == ColorTheme.dracula.palette.accent)
+        migrated.choice = .everforest
+        #expect(migrated.palette.accent == ColorTheme.everforest.palette.accent)
+        let restored = Theme(defaults: defaults)
+        #expect(restored.choice == .everforest)
+        #expect(restored.palette.accent == ColorTheme.everforest.palette.accent)
+    }
+}
+
+@Test func connectionPlaceholdersRespectFiltersAndSnapshot() {
+    var filter = ConnectionFilter()
+    func state(snapshot: Bool = true, paused: Bool = false, query: String = "") -> ConnectionPlaceholder {
+        ConnectionPlaceholder(hasSnapshot: snapshot, paused: paused, query: query, filter: filter)
+    }
+    #expect(state(snapshot: false, query: "Safari") == .loading)
+    #expect(state() == .waiting)
+    #expect(state(paused: true) == .paused)
+    #expect(state(snapshot: false, paused: true) == .paused)
+    #expect(state(query: "Safari") == .search("Safari"))
+    filter.network = "tcp"
+    #expect(state() == .filtered)
+    #expect(state(paused: true, query: "Safari") == .search("Safari"))
+    filter = ConnectionFilter()
+    filter.process = "Safari"
+    #expect(state() == .filtered)
+    filter = ConnectionFilter()
+    filter.policy = "DIRECT"
+    #expect(state() == .filtered)
+}
+
+@Test func themeTextContrast() {
+    func luminance(_ rgb: Int) -> Double {
+        func linear(_ shift: Int) -> Double {
+            let c = Double((rgb >> shift) & 255) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+    }
+    func contrast(_ a: Int, _ b: Int) -> Double {
+        let x = luminance(a)
+        let y = luminance(b)
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+    for item in ColorTheme.allCases {
+        let p = item.palette
+        for ink in [p.text, p.secondary, p.muted, p.accent, p.upload] {
+            #expect(contrast(ink.light, p.surface.light) >= 4.5, "\(item) light")
+            #expect(contrast(ink.dark, p.surface.dark) >= 4.5, "\(item) dark")
+        }
+        #expect(contrast(p.muted.light, p.rail.light) >= 4.5)
+        #expect(contrast(p.muted.dark, p.rail.dark) >= 4.5)
+        // Selected controls use regular text and an accent-colored navigation symbol.
+        #expect(contrast(p.text.light, p.selected.light) >= 4.5)
+        #expect(contrast(p.text.dark, p.selected.dark) >= 4.5)
+        #expect(contrast(p.accent.light, p.selected.light) >= 3)
+        #expect(contrast(p.accent.dark, p.selected.dark) >= 3)
+    }
+}
+
+@MainActor @Test func failedSelectionKeepsLastConfirmedRoute() throws {
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let client = Client(directory: dir)
+    func snapshot(_ target: String) throws -> [String: Proxy] {
+        let json = #"{"network":{"name":"network","type":"Selector","all":["a","b"],"now":"\#(target)"}}"#
+        return try JSONDecoder().decode([String: Proxy].self, from: Data(json.utf8))
+    }
+    client.applyProxySnapshot(try snapshot("a"), request: 1)
+    client.markUnconfirmed("network", requested: "b", error: URLError(.timedOut))
+    #expect(client.inlineIssue?.source == .selection("network"))
+    #expect(client.notice == nil && client.message == nil)
+    client.applyProxySnapshot(try snapshot("b"), request: 1)
+    #expect(client.unconfirmedGroups.contains("network") && client.outlet.destination == "a")
+    client.applyProxySnapshot(try snapshot("b"), request: 2)
+    #expect(client.unconfirmedGroups.isEmpty && client.inlineIssue == nil)
+    #expect(client.outlet.destination == "b")
 }
 
 // Render offscreen with test data only, without connecting to a running controller.
@@ -24,6 +150,9 @@ func previewAppearance() async throws {
     defer { try? FileManager.default.removeItem(at: dir) }
     let output = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["CLASHIT_PREVIEW_DIR"]))
     try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    let suite = UUID().uuidString
+    let layoutDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { layoutDefaults.removePersistentDomain(forName: suite) }
     let client = Client(directory: dir)
     if let icon = NSImage(
         contentsOf: output.deletingLastPathComponent().appendingPathComponent(
@@ -48,17 +177,29 @@ func previewAppearance() async throws {
     client.offline = try OfflineProfile(client.active)
     func save<V: View>(_ view: V, _ filename: String, _ size: NSSize, night: Bool) async throws {
         let root = NSHostingView(
-            rootView: view.environment(\.colorScheme, night ? .dark : .light).frame(
-                width: size.width, height: size.height))
+            rootView: view.defaultAppStorage(layoutDefaults).environment(\.colorScheme, night ? .dark : .light)
+                .frame(maxWidth: .infinity, maxHeight: .infinity))
+        let isPanel = filename.hasPrefix("Menu")
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered,
+            styleMask: isPanel
+                ? [.borderless] : [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
             defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: night ? .darkAqua : .aqua)
-        window.titleVisibility = .hidden
+        if filename.hasPrefix("Settings") || filename.hasPrefix("Appearance") || filename.hasPrefix("Kernel") {
+            window.title = L10n.t("common.settings")
+        } else {
+            window.titleVisibility = .hidden
+        }
         window.contentView = root
+
         defer { window.close() }
+        if window.toolbar != nil {
+            root.safeAreaRegions = []
+            window.setFrame(NSRect(origin: .zero, size: size), display: false)
+        }
         try await Task.sleep(for: .milliseconds(350))
         root.layoutSubtreeIfNeeded()
         let container = root.superview ?? root
@@ -68,6 +209,13 @@ func previewAppearance() async throws {
         try png.write(to: output.appendingPathComponent(filename))
     }
     let size = NSSize(width: 980, height: 680)
+    let previousChoice = Theme.shared.choice
+    let previousValue = UserDefaults.standard.string(forKey: "colorTheme")
+    defer {
+        Theme.shared.choice = previousChoice
+        UserDefaults.standard.set(previousValue, forKey: "colorTheme")
+    }
+    Theme.shared.choice = .standard
     let candidate = Profile(
         name: "示例订阅",
         yaml: """
@@ -82,7 +230,7 @@ func previewAppearance() async throws {
             """)
     try await Localization.shared.withMainLanguage(.zhHans) {
         try await save(
-            ProfileReview(client: client, profile: candidate)
+            ProfileReview(client: client, profile: candidate).themedSheet()
                 .environment(\.locale, Localization.shared.locale),
             "Review.png", NSSize(width: 660, height: 620), night: true)
         client.page = .nodes
@@ -93,18 +241,40 @@ func previewAppearance() async throws {
         try await save(
             AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
             "Empty.png", size, night: false)
+        Theme.shared.choice = .dracula
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Empty-dark.png", size, night: true)
+        client.page = .usage
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Usage-empty.png", size, night: true)
+        client.page = .rules
+        client.offline = nil
+        client.previewLoading = false
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Preview-error.png", size, night: true)
+        client.offline = try OfflineProfile(client.active)
+        client.page = .connections
         try await save(
             Preferences(client: client).environment(\.locale, Localization.shared.locale),
-            "Appearance.png", NSSize(width: 560, height: 720), night: true)
+            "Appearance.png", NSSize(width: 560, height: 490), night: true)
         try await save(
-            Form { KernelSettingsView(client: client) }.formStyle(.grouped)
+            Preferences(client: client, initialTab: .network)
                 .environment(\.locale, Localization.shared.locale),
-            "Kernel.png", NSSize(width: 560, height: 360), night: false)
+            "Kernel.png", NSSize(width: 560, height: 600), night: false)
+        for tab in [SettingsTab.general, .about] {
+            try await save(
+                Preferences(client: client, initialTab: tab).environment(\.locale, Localization.shared.locale),
+                "Settings-\(tab).png", NSSize(width: 560, height: 490), night: true)
+        }
         try await save(
             MenuContent(client: client).environment(\.locale, Localization.shared.locale),
             "Menu.png", NSSize(width: 396, height: 340), night: false)
     }
 
+    Theme.shared.choice = .standard
     try await Localization.shared.withMainLanguage(.en) {
         client.page = .home
         try await save(
@@ -116,12 +286,113 @@ func previewAppearance() async throws {
             "Offline-en.png", size, night: true)
         try await save(
             Preferences(client: client).environment(\.locale, Localization.shared.locale),
-            "Settings-en.png", NSSize(width: 560, height: 720), night: true)
+            "Settings-en.png", NSSize(width: 560, height: 490), night: true)
         try await save(
             MenuContent(client: client).environment(\.locale, Localization.shared.locale),
             "Menu-en.png", NSSize(width: 396, height: 340), night: false)
         try await save(
-            ProfileReview(client: client, profile: candidate).environment(\.locale, Localization.shared.locale),
+            ProfileReview(client: client, profile: candidate).themedSheet().environment(
+                \.locale, Localization.shared.locale),
             "Review-en.png", NSSize(width: 660, height: 620), night: true)
+    }
+
+    // Exercise running views with synthetic snapshots only. No engine or proxy is started.
+    let names = [
+        "香港 · 01", "东京 · 02", "新加坡 · 03", "London · 04", "洛杉矶 · 05",
+        "San Francisco · California · A deliberately long node name for truncation · 06",
+    ]
+    let group = "节点选择"
+    let fixture = try JSONSerialization.data(
+        withJSONObject: [
+            ["name": group, "type": "Selector", "now": names[0], "all": names],
+            ["name": "自动选择", "type": "URLTest", "now": names[1], "all": Array(names.prefix(3))],
+        ]
+            + names.enumerated().map {
+                ["name": $0.element, "type": $0.offset.isMultiple(of: 2) ? "Shadowsocks" : "Trojan", "udp": true]
+            })
+    let nodes = try JSONDecoder().decode([Proxy].self, from: fixture)
+    client.proxies = Dictionary(uniqueKeysWithValues: nodes.map { ($0.name, $0) })
+    client.delays = Dictionary(uniqueKeysWithValues: zip(names, [36, 68, 92, 218, 164, 178]))
+    client.version = "v1.19.36"
+    client.started = Date().addingTimeInterval(-787)
+    client.stats = try JSONDecoder().decode(
+        Statistics.self, from: Data(#"{"downloadTotal":0,"uploadTotal":0,"connections":[]}"#.utf8))
+    client.proxyEnabled = true
+    client.network.showCore = true
+    defer {
+        client.started = nil
+        client.proxyEnabled = false
+    }
+    try await Localization.shared.withMainLanguage(.zhHans) {
+        client.page = .connections
+        Theme.shared.choice = .everforest
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Waiting.png", size, night: false)
+        client.connectionQuery = "Safari"
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "No-matches.png", size, night: false)
+        client.connectionQuery = ""
+        Theme.shared.choice = .standard
+    }
+    let now = Date()
+    var down: UInt64 = 0
+    var up: UInt64 = 0
+    for n in 0...60 {
+        let time = now.addingTimeInterval(TimeInterval(n - 60))
+        let x = Double(n)
+        down += UInt64(1_290_000 + 690000 * sin(x * 0.4) + 340000 * cos(x * 0.91))
+        up += UInt64(224000 + 98000 * cos(x * 0.61) + 48000 * sin(x))
+        client.network.core.record(time: time, down: down, up: up)
+        let connections: [[String: Any]] = ["Safari", "git-remote-https", "App Store"].enumerated().map { i, app in
+            [
+                "id": String(i),
+                "metadata": [
+                    "host": "demo\(i).example.org", "process": app, "network": "tcp",
+                    "processPath": i == 0
+                        ? "/Applications/Safari.app/Contents/MacOS/Safari"
+                        : "/System/Applications/\(app).app/Contents/MacOS/\(app)",
+                ],
+                "download": Int(down) / ((i + 1) * 2), "upload": Int(up) / ((i + 1) * 2),
+                "rule": "Match", "chains": [i == 2 ? "DIRECT" : names[0]],
+            ]
+        }
+        let data = try JSONSerialization.data(withJSONObject: [
+            "downloadTotal": down, "uploadTotal": up, "connections": connections,
+        ])
+        client.ledger.record(try JSONDecoder().decode(Statistics.self, from: data), time: time)
+    }
+    try await Localization.shared.withMainLanguage(.zhHans) {
+        for (page, file) in [
+            (Page.home, "Overview"), (.nodes, "Nodes"), (.connections, "Requests"), (.profiles, "Profiles"),
+        ] {
+            client.page = page
+            try await save(
+                AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+                file + ".png", NSSize(width: 980, height: 704), night: true)
+        }
+        layoutDefaults.set(NodeLayout.grid.rawValue, forKey: "nodeLayout")
+        client.page = .nodes
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Grid.png", size, night: false)
+        try await save(
+            MenuContent(client: client).environment(\.locale, Localization.shared.locale),
+            "Menu-live.png", NSSize(width: 396, height: 340), night: true)
+    }
+    try await Localization.shared.withMainLanguage(.en) {
+        client.page = .home
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Running-en.png", NSSize(width: 900, height: 622), night: false)
+        client.page = .nodes
+        client.markUnconfirmed(group, requested: names[5], error: URLError(.timedOut))
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Nodes-en.png", NSSize(width: 900, height: 622), night: false)
+        try await save(
+            MenuContent(client: client).environment(\.locale, Localization.shared.locale),
+            "Menu-error.png", NSSize(width: 396, height: 340), night: false)
     }
 }

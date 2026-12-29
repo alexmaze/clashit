@@ -176,7 +176,12 @@ struct LogEntry: Identifiable {
     var monitor: Task<Void, Never>?
     var probe: Task<Void, Never>?
     private var probeFlow: Loopback.Flow?
-    var batch: Task<Void, Never>?
+    private(set) var batch: Task<Void, Never>? {
+        didSet { batchOrder = batch == nil ? nil : delays }
+    }
+    // Keep only the ranking fixed while live latency and failure badges update.
+    private var batchOrder: [String: Int]?
+    var rankingDelays: [String: Int] { batchOrder ?? delays }
     private var toastTask: Task<Void, Never>?
     let kernel: KernelManager
     let updater: KernelUpdater
@@ -191,7 +196,8 @@ struct LogEntry: Identifiable {
         if let preferred = try? Engine.freePort(7890) { return preferred }
         if let fallback = try? Engine.freePort(17890) { return fallback }
         return (try? Engine.freePort(0)) ?? 17890
-    }() {
+    }()
+    {
         didSet {
             let clamped = min(65535, max(1024, port))
             if clamped != port {
@@ -213,7 +219,6 @@ struct LogEntry: Identifiable {
     }
     private(set) var groups: [Proxy] = []
     private(set) var outlet = Outlet(mode: .rule, rules: [], proxies: [:], fallback: nil)
-    private(set) var landscape: Landscape = .summit
 
     private func recomputeRoutingSummary() {
         let nextGroups = proxies.values.filter { $0.all != nil && $0.hidden != true }.sorted { a, b in
@@ -226,9 +231,8 @@ struct LogEntry: Identifiable {
             mode: mode, rules: rules, proxies: proxies,
             fallback: nextGroups.first(where: { $0.name != "GLOBAL" })?.name
         )
-        groups = nextGroups
+        if groups != nextGroups { groups = nextGroups }
         outlet = nextOutlet
-        landscape = Landscape(node: nextOutlet.destination)
     }
 
     func updateNetworkPolling() {
@@ -241,6 +245,32 @@ struct LogEntry: Identifiable {
     }
     var usageDimension: TrafficDimension = .host
     var message: String?
+    enum IssueSource: Equatable {
+        case mode, logs, connection, diagnostics
+        case selection(String)
+        case subscription(UUID)
+    }
+    struct InlineIssue {
+        let source: IssueSource
+        let text: String
+    }
+    var inlineIssue: InlineIssue?
+    private(set) var unconfirmedGroups = Set<String>()
+    private(set) var switchingGroups = Set<String>()
+    private var proxyRequest = 0
+    private var appliedRequest = 0
+    var updatingProfile: UUID?
+
+    func reportInline(_ error: Error, source: IssueSource, message: String? = nil) {
+        let detail = error is URLError ? L10n.t("common.networkRequestFailed") : error.localizedDescription
+        inlineIssue = InlineIssue(source: source, text: message ?? detail)
+        let log = message.map { $0 + " " + detail } ?? detail
+        append("level=error msg=\"\(log)\"")
+    }
+
+    func resolve(_ source: IssueSource) {
+        if inlineIssue?.source == source { inlineIssue = nil }
+    }
     var notice: String?
     var operation: String?
     var busy: Bool { operation != nil }
@@ -287,6 +317,7 @@ struct LogEntry: Identifiable {
         didSet { recomputeRoutingSummary() }
     }
     var stats: Statistics?
+    private(set) var rulesFailure: String?
     var rules = [RouteRule]() {
         didSet { recomputeRoutingSummary() }
     }
@@ -328,7 +359,8 @@ struct LogEntry: Identifiable {
         self.directory = directory
         self.updater = updater
         appUpdate = AppUpdateState(directory: directory)
-        kernel = KernelManager(store: kernelStore ?? .application(directory: directory),
+        kernel = KernelManager(
+            store: kernelStore ?? .application(directory: directory),
             legacyPath: UserDefaults.standard.string(forKey: "binary"))
         history = HistoryStore(directory: directory)
         store = storage ?? ProfileStore(directory: directory)
@@ -533,8 +565,15 @@ struct LogEntry: Identifiable {
         network.showCore = false
         network.core = Meter()
         reportCard = nil
+        switchingGroups.removeAll()
+        unconfirmedGroups.removeAll()
+        switch inlineIssue?.source {
+        case .subscription: break
+        default: inlineIssue = nil
+        }
         proxies = [:]
         rules = []
+        rulesFailure = nil
         delays = [:]
         testing = []
         ledger = Ledger()
@@ -569,6 +608,7 @@ struct LogEntry: Identifiable {
         self.mode = result.0
         self.proxies = result.1
         self.rules = result.2 ?? []
+        rulesFailure = result.2 == nil ? L10n.t("rules.unavailable") : nil
         if let level = result.3 { self.logLevel = level }
     }
 
@@ -624,30 +664,59 @@ struct LogEntry: Identifiable {
     }
 
     func updateRules(_ item: Engine.Launch) async {
-        if let result = try? await item.api.rules(), launch?.process === item.process { rules = result }
+        do {
+            let result = try await item.api.rules()
+            guard launch?.process === item.process else { return }
+            rules = result
+            rulesFailure = nil
+        } catch {
+            guard !Task.isCancelled, launch?.process === item.process else { return }
+            rulesFailure = LogEntry(error.localizedDescription).text
+        }
     }
 
     func refresh(_ item: Engine.Launch) async throws {
+        proxyRequest += 1
+        let request = proxyRequest
         let result = try await item.api.proxies()
-        if item.process === launch?.process { proxies = result }
+        guard item.process === launch?.process else { return }
+        applyProxySnapshot(result, request: request)
     }
 
-    func perform(_ action: @escaping @MainActor (Engine.Launch) async throws -> Void) {
+    func applyProxySnapshot(_ result: [String: Proxy], request: Int) {
+        guard request > appliedRequest else { return }
+        appliedRequest = request
+        // Even an unchanged snapshot can confirm a selection after a failed readback.
+        if proxies != result { proxies = result }
+        for group in unconfirmedGroups where result[group]?.now != nil {
+            unconfirmedGroups.remove(group)
+            resolve(.selection(group))
+        }
+    }
+
+    func perform(_ source: IssueSource? = nil, _ action: @escaping @MainActor (Engine.Launch) async throws -> Void)
+    {
         guard !busy, running, let item = launch else { return }
         Task {
-            do { try await action(item) } catch { if launch?.process === item.process { report(error) } }
+            do {
+                try await action(item)
+                if launch?.process === item.process, let source { resolve(source) }
+            } catch {
+                guard launch?.process === item.process else { return }
+                if let source { reportInline(error, source: source) } else { report(error) }
+            }
         }
     }
 
     func setMode(_ value: Mode) {
-        perform { item in
+        perform(.mode) { item in
             try await item.api.changeMode(value)
             if self.launch?.process === item.process { self.mode = value }
         }
     }
 
     func setLogLevel(_ value: LogLevel) {
-        perform { item in
+        perform(.logs) { item in
             try await item.api.changeLogLevel(value)
             if self.launch?.process === item.process {
                 self.logLevel = value
@@ -665,14 +734,46 @@ struct LogEntry: Identifiable {
     }
 
     func select(_ group: String, _ name: String) {
-        perform { item in
-            try await item.api.select(group: group, name: name)
-            if self.launch?.process === item.process {
-                self.delays[group] = nil
-                self.failures[group] = nil
+        guard let item = launch, running, !busy, proxies[group]?.type == "Selector",
+            switchingGroups.insert(group).inserted
+        else { return }
+        Task {
+            defer { if launch?.process === item.process { switchingGroups.remove(group) } }
+            do {
+                try await item.api.select(group: group, name: name)
+                guard launch?.process === item.process else { return }
+                delays[group] = nil
+                failures[group] = nil
+                try await refresh(item)
+                guard launch?.process === item.process else { return }
+                guard proxies[group]?.now == name else { throw Problem(L10n.t("common.operationFailed")) }
+                resolve(.selection(group))
+                toast("\(group)  →  \(name)")
+            } catch {
+                guard launch?.process === item.process else { return }
+                markUnconfirmed(group, requested: name, error: error)
             }
-            try await self.refresh(item)
-            if self.launch?.process === item.process { self.toast("\(group)  →  \(name)") }
+        }
+    }
+
+    func markUnconfirmed(_ group: String, requested: String, error: Error) {
+        // A read started before the failed change cannot confirm the new state.
+        appliedRequest = max(appliedRequest, proxyRequest)
+        unconfirmedGroups.insert(group)
+        reportInline(error, source: .selection(group), message: L10n.t("feedback.route", requested))
+    }
+
+    func recheckSelection(_ issue: InlineIssue) {
+        guard case .selection(let group) = issue.source, let item = launch, running, !busy,
+            switchingGroups.insert(group).inserted
+        else { return }
+        Task {
+            defer { if launch?.process === item.process { switchingGroups.remove(group) } }
+            do { try await refresh(item) } catch {
+                if launch?.process === item.process, unconfirmedGroups.contains(group) {
+                    reportInline(error, source: issue.source, message: issue.text)
+                }
+            }
         }
     }
 
@@ -697,9 +798,16 @@ struct LogEntry: Identifiable {
         batchNames = []
     }
     func benchmark(_ names: [String]) {
-        guard let item = launch, running, batch == nil else { return }
-        let targets = Set(names).subtracting(testing).subtracting(["REJECT", "REJECT-DROP"])
+        guard let item = launch, running else { return }
         let target = probeTarget
+        runBatch(names) { name in await item.api.measure(name, target: target) }
+    }
+
+    func runBatch(
+        _ names: [String], measure: @escaping @Sendable (String) async -> Result<Int, ProbeFailure>
+    ) {
+        guard batch == nil else { return }
+        let targets = Set(names).subtracting(testing).subtracting(["REJECT", "REJECT-DROP"])
         let generation = testGeneration
         batchNames = targets
         testing.formUnion(targets)
@@ -707,7 +815,7 @@ struct LogEntry: Identifiable {
             await withTaskGroup(of: (String, Result<Int, ProbeFailure>).self) { group in
                 var pending = targets.makeIterator()
                 func schedule(_ name: String) {
-                    group.addTask { (name, await item.api.measure(name, target: target)) }
+                    group.addTask { (name, await measure(name)) }
                 }
                 for _ in 0..<5 { if let name = pending.next() { schedule(name) } }
                 for await (name, time) in group {
@@ -756,5 +864,5 @@ struct LogEntry: Identifiable {
         }
     }
 
-    func disconnect(_ id: String) { perform { try await $0.api.disconnect(id) } }
+    func disconnect(_ id: String) { perform(.connection) { try await $0.api.disconnect(id) } }
 }

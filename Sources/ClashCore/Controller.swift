@@ -1,7 +1,7 @@
 import ClashL10n
 import Foundation
 
-public struct Proxy: Decodable, Sendable, Identifiable {
+public struct Proxy: Decodable, Sendable, Identifiable, Equatable {
     public var id: String { name }
     public let name: String
     public let type: String
@@ -11,7 +11,7 @@ public struct Proxy: Decodable, Sendable, Identifiable {
     public let alive: Bool?
     public let hidden: Bool?
     public let history: [Sample]?
-    public struct Sample: Decodable, Sendable { public let delay: Int }
+    public struct Sample: Decodable, Sendable, Equatable { public let delay: Int }
 }
 
 public struct Statistics: Decodable, Sendable {

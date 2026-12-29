@@ -1,36 +1,6 @@
 import ClashL10n
 import Foundation
 
-/// The scene is inferred locally from a policy name. No IP lookup is performed.
-public enum Landscape: String, CaseIterable, Sendable {
-    case summit, harbour, bay, pacific, alps
-
-    public init(node: String) {
-        let name = node.lowercased()
-        let codes = Set(name.split { !$0.isLetter }.map(String.init))
-        func matches(_ tokens: [String], _ phrases: [String]) -> Bool {
-            !codes.isDisjoint(with: tokens) || phrases.contains(where: name.contains)
-        }
-        if matches(["hk", "hkg", "tw", "tpe"], ["香港", "台湾", "台灣", "台北", "hong kong", "taipei", "🇭🇰", "🇹🇼"]) {
-            self = .harbour
-        } else if matches(["sg", "sgp", "sin"], ["新加坡", "狮城", "獅城", "singapore", "🇸🇬"]) {
-            self = .bay
-        } else if matches(
-            ["us", "usa", "sfo", "lax", "sea", "nyc", "sjc"],
-            ["美国", "美國", "洛杉矶", "旧金山", "西雅图", "united states", "san francisco", "los angeles", "new york", "🇺🇸"])
-        {
-            self = .pacific
-        } else if matches(
-            ["eu", "de", "fra", "fr", "nl", "ch", "uk", "gb"],
-            ["英国", "英國", "欧洲", "法国", "德国", "瑞士", "london", "paris", "frankfurt", "🇬🇧", "🇩🇪", "🇫🇷", "🇨🇭", "🇳🇱"])
-        {
-            self = .alps
-        } else {
-            self = .summit
-        }
-    }
-}
-
 /// In rule mode, present the actual fallback path. Individual requests may use other policies.
 public struct Outlet: Sendable {
     public var name: String {

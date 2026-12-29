@@ -14,7 +14,7 @@ import Testing
     }
 
     let idle = menuSize()
-    #expect(idle.width > 0 && idle.height > 0)
+    #expect(idle == NSSize(width: 396, height: 340))
     client.operation = "正在启动"
     #expect(menuSize() == idle)
     client.operation = nil
@@ -76,4 +76,41 @@ import Testing
     var opened = 0
     client.revealSettings { opened += 1 }
     #expect(opened == 1)
+}
+
+@MainActor @Test func settingsUsesUnifiedTitlebar() async throws {
+    _ = NSApplication.shared
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = Client(directory: directory)
+    let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 560, height: 490),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let root = NSHostingView(
+        rootView: Preferences(client: client)
+            .background(SettingsWindowAnchor(client: client).allowsHitTesting(false)))
+    window.contentView = root
+    try await Task.sleep(for: .milliseconds(100))
+    root.layoutSubtreeIfNeeded()
+
+    #expect(window.titleVisibility == .hidden)
+    #expect(window.titlebarAppearsTransparent)
+    #expect(window.titlebarSeparatorStyle == .none)
+    #expect(window.toolbarStyle == .unified)
+    #expect(window.toolbar != nil)
+    #expect(window.standardWindowButton(.zoomButton)?.isEnabled == false)
+    #expect(root.fittingSize.width == 560)
+    let close = try #require(window.standardWindowButton(.closeButton))
+    let closeFrame = close.convert(close.bounds, to: nil)
+    #expect(closeFrame.minY >= window.frame.height - ChromeLayout.headerHeight)
+    let point = NSPoint(x: 158, y: window.frame.height - ChromeLayout.headerHeight / 2)
+    let container = try #require(root.superview)
+    let hit = root.hitTest(container.convert(point, from: nil))
+    #expect(hit is DragSurface.Grip)
+    let tabPoint = NSPoint(x: window.frame.width - 52, y: point.y)
+    let tabHit = root.hitTest(container.convert(tabPoint, from: nil))
+    #expect(tabHit != nil && !(tabHit is DragSurface.Grip) && !(tabHit is NSScrollView))
 }

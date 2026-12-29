@@ -1,95 +1,132 @@
 import ClashL10n
 import SwiftUI
 
-enum Accent: String, CaseIterable {
-    case blue
-    case jade
-    case violet
-    case amber
-    case rose
-    case graphite
+struct Shades: Equatable {
+    let light: Int
+    let dark: Int
+    init(_ light: Int, _ dark: Int) {
+        self.light = light
+        self.dark = dark
+    }
+    var color: Color { Ink.pair(light, dark) }
 
+    // Derive opaque surfaces from the theme.
+    func mixed(with other: Shades, light day: Double, dark night: Double) -> Shades {
+        func mix(_ base: Int, _ tint: Int, _ fraction: Double) -> Int {
+            var value = 0
+            for shift in [16, 8, 0] {
+                let a = Double((base >> shift) & 255)
+                let b = Double((tint >> shift) & 255)
+                value |= Int((a + (b - a) * fraction).rounded()) << shift
+            }
+            return value
+        }
+        return Shades(mix(light, other.light, day), mix(dark, other.dark, night))
+    }
+}
+
+struct Palette {
+    let surface: Shades
+    let text: Shades
+    let accent: Shades
+    let upload: Shades
+    let mutedLight: Double
+
+    var rail: Shades { surface.mixed(with: text, light: 0.05, dark: 0.055) }
+    var selected: Shades { surface.mixed(with: text, light: 0.11, dark: 0.12) }
+    var secondary: Shades { surface.mixed(with: text, light: max(0.82, mutedLight + 0.06), dark: 0.84) }
+    var muted: Shades { surface.mixed(with: text, light: mutedLight, dark: 0.73) }
+}
+
+enum ColorTheme: String, CaseIterable {
+    case standard, catppuccin, dracula, everforest, gruvbox, monokai, nord, oneDark, tokyo, solarized, vesper
     var title: String {
         switch self {
-        case .blue: L10n.t("accent.blue")
-        case .jade: L10n.t("accent.jade")
-        case .violet: L10n.t("accent.violet")
-        case .amber: L10n.t("accent.amber")
-        case .rose: L10n.t("accent.rose")
-        case .graphite: L10n.t("accent.graphite")
+        case .standard: L10n.t("theme.standard")
+        case .catppuccin: "Catppuccin"
+        case .dracula: "Dracula"
+        case .everforest: "Everforest"
+        case .gruvbox: "Gruvbox Material"
+        case .monokai: "Monokai"
+        case .nord: "Nord"
+        case .oneDark: "One Dark Pro"
+        case .tokyo: "Tokyo Night"
+        case .solarized: "Solarized"
+        case .vesper: "Vesper"
         }
     }
-
-    init?(persisted raw: String) {
-        if let direct = Self(rawValue: raw) {
-            self = direct
-            return
-        }
-        switch raw {
-        case "霁蓝": self = .blue
-        case "松绿": self = .jade
-        case "鸢紫": self = .violet
-        case "琥珀": self = .amber
-        case "蔷薇": self = .rose
-        case "石墨": self = .graphite
-        default: return nil
-        }
-    }
-    var colors: (light: Int, dark: Int, dayRail: Int, nightRail: Int, daySelection: Int, nightSelection: Int) {
+    var palette: Palette {
         switch self {
-        case .blue: (0x205fb9, 0x8bbdff, 0xe8eff9, 0x293546, 0xcbdff8, 0x345375)
-        case .jade: (0x096b56, 0x65d7b4, 0xe6f2ef, 0x233834, 0xc3e8dc, 0x205647)
-        case .violet: (0x7045c4, 0xbca1ff, 0xeeeaf8, 0x302c41, 0xddd1f8, 0x4d3a72)
-        case .amber: (0x965009, 0xffb76a, 0xf8efe5, 0x39312c, 0xf7dcbc, 0x664527)
-        case .rose: (0xad365c, 0xff99b9, 0xf8ecf1, 0x3c2b36, 0xf8cfe0, 0x6a364c)
-        case .graphite: (0x47576d, 0xb8c7db, 0xedeff2, 0x2a3039, 0xd5dce6, 0x414e63)
+        case .standard:
+            Palette(
+                surface: Shades(0xf8f9fc, 0x282a35), text: Shades(0x222633, 0xf2f2f7),
+                accent: Shades(0x5264c7, 0xa8b4ff), upload: Shades(0x127366, 0x72cabc), mutedLight: 0.71)
+        case .catppuccin:
+            Palette(
+                surface: Shades(0xeff1f5, 0x1e1e2e), text: Shades(0x4c4f69, 0xcdd6f4),
+                accent: Shades(0x8839ef, 0xcba6f7), upload: Shades(0x08756a, 0x94e2d5), mutedLight: 0.86)
+        case .dracula:
+            Palette(
+                surface: Shades(0xf7f4fb, 0x282a36), text: Shades(0x343044, 0xf8f8f2),
+                accent: Shades(0x8251b9, 0xbd93f9), upload: Shades(0x14754b, 0x75dbad), mutedLight: 0.73)
+        case .everforest:
+            Palette(
+                surface: Shades(0xf5f5e9, 0x2b3336), text: Shades(0x424e45, 0xe6dfcb),
+                accent: Shades(0x587536, 0xa7c080), upload: Shades(0x355e91, 0x8eb9dc), mutedLight: 0.83)
+        case .gruvbox:
+            Palette(
+                surface: Shades(0xfbf1d7, 0x32302f), text: Shades(0x4e4134, 0xe2d3ab),
+                accent: Shades(0xab511a, 0xe8a05e), upload: Shades(0x32695f, 0x89bca4), mutedLight: 0.8)
+        case .monokai:
+            Palette(
+                surface: Shades(0xfaf9f3, 0x272822), text: Shades(0x383932, 0xf8f8f2),
+                accent: Shades(0xb12062, 0xff6a9e), upload: Shades(0x476a13, 0xa6e22e), mutedLight: 0.75)
+        case .nord:
+            Palette(
+                surface: Shades(0xeceff4, 0x2e3440), text: Shades(0x2e3440, 0xeceff4),
+                accent: Shades(0x2c6a86, 0x88c0d0), upload: Shades(0x695193, 0xbda1d2), mutedLight: 0.74)
+        case .oneDark:
+            Palette(
+                surface: Shades(0xfafafa, 0x282c34), text: Shades(0x383a42, 0xd6dce6),
+                accent: Shades(0x2069b3, 0x61afef), upload: Shades(0x377143, 0x98c379), mutedLight: 0.75)
+        case .tokyo:
+            Palette(
+                surface: Shades(0xe9ebf5, 0x1a1b26), text: Shades(0x343b58, 0xc0caf5),
+                accent: Shades(0x425ac5, 0x7aa2f7), upload: Shades(0x006e61, 0x73daca), mutedLight: 0.78)
+        case .solarized:
+            Palette(
+                surface: Shades(0xfdf6e3, 0x002b36), text: Shades(0x455c63, 0xb1c5c4),
+                accent: Shades(0x087876, 0x48bdb4), upload: Shades(0x504ea3, 0xb4a7ff), mutedLight: 0.89)
+        case .vesper:
+            Palette(
+                surface: Shades(0xf8f6f3, 0x161616), text: Shades(0x30302f, 0xe3e1de),
+                accent: Shades(0x9c571e, 0xffc799), upload: Shades(0x22665e, 0x99d4ca), mutedLight: 0.72)
         }
     }
-    var ink: Color { Ink.pair(colors.light, colors.dark) }
-    var sidebar: Color { Ink.pair(colors.dayRail, colors.nightRail) }
-    var selection: Color { Ink.pair(colors.daySelection, colors.nightSelection) }
 }
 
 @MainActor @Observable final class Theme {
     static let shared = Theme()
-    var accent = Accent(persisted: UserDefaults.standard.string(forKey: "accent") ?? "") ?? .blue {
-        didSet { UserDefaults.standard.set(accent.rawValue, forKey: "accent") }
+    private let defaults: UserDefaults
+    var choice: ColorTheme {
+        didSet { defaults.set(choice.rawValue, forKey: "colorTheme") }
+    }
+    var palette: Palette { choice.palette }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        choice = ColorTheme(rawValue: defaults.string(forKey: "colorTheme") ?? "") ?? .standard
     }
 }
 
 struct ThemePicker: View {
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let current = Theme.shared.accent
-        VStack(alignment: .leading, spacing: 13) {
-            ZStack(alignment: .leading) {
-                current.sidebar
-                LandscapeView(scene: .summit, night: scheme == .dark).opacity(0.86)
-                PeakMark().frame(width: 153, height: 38).padding(.leading, 21)
-            }.frame(height: 126).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            HStack {
-                ForEach(Accent.allCases, id: \.self) { item in
-                    Button {
-                        Theme.shared.accent = item
-                    } label: {
-                        VStack(spacing: 7) {
-                            Circle().fill(
-                                LinearGradient(
-                                    colors: [Color(rgb: item.colors.dark), Color(rgb: item.colors.light)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                            )
-                            .frame(width: 26, height: 26)
-                            .overlay {
-                                if current == item {
-                                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(.white).shadow(radius: 1)
-                                    Circle().strokeBorder(item.ink, lineWidth: 1.7).padding(-4)
-                                }
-                            }
-                            Text(item.title).font(.caption).foregroundStyle(current == item ? item.ink : Ink.sub)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 5).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(item == current ? .isSelected : [])
-                }
+        @Bindable var theme = Theme.shared
+        PairRow(L10n.t("theme.name")) {
+            ChoiceMenu(title: theme.choice.title, swatch: Ink.active) {
+                Picker(L10n.t("theme.name"), selection: $theme.choice) {
+                    ForEach(ColorTheme.allCases, id: \.self) { item in Text(item.title).tag(item) }
+                }.pickerStyle(.inline)
             }
         }
     }

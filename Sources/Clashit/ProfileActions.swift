@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 extension Client {
     func prepare(_ profile: Profile, tunnelHandle: FileHandle? = nil) async throws -> Engine.Launch {
         try await Engine.prepare(
-            profile: profile, path: try await kernel.verifiedPath(), directory: directory, port: port, tunnelHandle: tunnelHandle
+            profile: profile, path: try await kernel.verifiedPath(), directory: directory, port: port,
+            tunnelHandle: tunnelHandle
         ) {
             [weak self] text in
             Task { @MainActor in self?.append(text) }
@@ -47,7 +48,11 @@ extension Client {
     }
 
     func subscribe(_ url: URL, replacing old: Profile? = nil) {
-        job(L10n.t("providers.job.update")) { try await self.download(url, replacing: old, manual: true) }
+        job(L10n.t("providers.job.update")) {
+            self.updatingProfile = old?.id
+            defer { self.updatingProfile = nil }
+            try await self.download(url, replacing: old, manual: true)
+        }
     }
 
     func download(_ url: URL, replacing old: Profile?, manual: Bool) async throws {
@@ -61,11 +66,15 @@ extension Client {
             try persist(next)
         }
         let fresh: Profile
-        do { fresh = try await SubscriptionLoader.fetch(url, replacing: prior) } catch let problem as Problem {
-            throw problem
+        do {
+            fresh = try await SubscriptionLoader.fetch(url, replacing: prior)
         } catch {
-            throw Problem(L10n.t("error.profile.downloadUnavailable"))
+            let problem = error as? Problem ?? Problem(L10n.t("error.profile.downloadUnavailable"))
+            guard manual, let old else { throw problem }
+            reportInline(problem, source: .subscription(old.id))
+            return
         }
+        if let prior { resolve(.subscription(prior.id)) }
         guard library == next else { throw Problem(L10n.t("error.profile.changedDuringDownload")) }
         try await stage(fresh, downloaded: true, manual: manual)
     }

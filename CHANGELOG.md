@@ -4,6 +4,20 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-29
+
+### Added
+- Choose from 11 themes, each with matching light and dark palettes and its own accent color.
+- Switch between list and grid layouts in Proxies. Clashit remembers the last layout you used.
+
+### Changed
+- Refreshed the main window, Settings and menu bar popover with lighter typography, consistent toolbars and compact empty states.
+- Reduced work during scrolling by reusing visible rows and skipping redundant updates when the core returns unchanged proxy data.
+- Latency readings update as probes finish. When sorting by latency, results reorder once when a batch ends or is cancelled. Completed readings are retained.
+
+### Fixed
+- Aligned hover and selection backgrounds on toolbar buttons and tabs.
+
 ## [0.6.0] - 2026-12-28
 
 ### Added

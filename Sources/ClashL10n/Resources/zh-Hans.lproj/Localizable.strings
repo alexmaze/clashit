@@ -95,13 +95,7 @@
 "outlet.reject" = "拒绝连接";
 "outlet.directShort" = "直连";
 
-/* MARK: - Accents, Appearance & Takeover */
-"accent.blue" = "霁蓝";
-"accent.jade" = "松绿";
-"accent.violet" = "鸢紫";
-"accent.amber" = "琥珀";
-"accent.rose" = "蔷薇";
-"accent.graphite" = "石墨";
+/* MARK: - Appearance & Takeover */
 
 "appearance.system" = "跟随系统";
 "appearance.light" = "浅色";
@@ -159,7 +153,7 @@
 
 /* MARK: - Settings */
 "settings.appearanceLanguage.section" = "外观与语言";
-"settings.appearance.windowTheme" = "窗口主题";
+"settings.appearance.windowTheme" = "外观模式";
 "settings.language.label" = "语言";
 "settings.language.system" = "跟随系统";
 "settings.language.restartNote" = "应用内界面立即生效，系统原生菜单与文件弹窗将在下次重启后同步。";
@@ -220,8 +214,7 @@
 "overview.copyAddressHelp" = "复制代理地址";
 
 /* MARK: - Requests & Rules */
-"requests.idle.title" = "等待新的连接";
-"requests.idle.note" = "启动内核后，可以在这里查看应用请求、实际出口与命中的分流规则。";
+"requests.idle.note" = "启动内核后，可查看应用请求、出口和分流规则。";
 "requests.filter.status" = "状态";
 "requests.filter.active" = "活动";
 "requests.filter.withRecent" = "含最近结束";
@@ -242,8 +235,8 @@
 "requests.table.upload" = "上传";
 "requests.table.disconnectHelp" = "断开连接";
 "requests.table.disconnectAccessibility" = "断开 %@";
-"requests.empty.title" = "没有匹配的连接";
-"requests.empty.description" = "显示通过 Mihomo 的连接。切换到「含最近结束」可回看已结束的连接。";
+"requests.empty.title" = "等待新的连接";
+"requests.empty.description" = "有应用通过代理发起请求时，连接会显示在这里。";
 "requests.empty.runLoopback" = "运行回环实测";
 "requests.job.disconnectMatching" = "断开匹配连接";
 "requests.toast.disconnectedResult" = "已断开 %lld 条 · 失败 %lld 条";
@@ -288,7 +281,7 @@
 "usage.clearConfirmButton" = "清除全部历史";
 "usage.empty.title" = "这段时间暂无流量";
 "usage.empty.runningNote" = "通过当前配置产生流量后，趋势和排行将在这里更新。";
-"usage.empty.stoppedNote" = "启动内核后开始统计，最近 30 天的汇总会保留在这台 Mac 上。";
+"usage.empty.stoppedNote" = "启动内核后开始统计。本机保留近 30 天的汇总。";
 "usage.offlineBadge" = "离线 · 历史记录";
 "usage.chart.time" = "时间";
 "usage.ranking.title" = "流量排行";
@@ -1020,3 +1013,38 @@
 "activation.error.networkChangedCheckTakeover" = "网络已经变化，请核对接管状态。";
 "activation.error.networkOrProxyOwnershipChanged" = "网络或代理归属已变化，未改写网络设置。";
 "activation.error.nodeVerifyChanged" = "网络或配置已变化，请重新验证。";
+
+"theme.name" = "颜色主题";
+"theme.standard" = "Clashit 默认";
+"settings.tabs.appearanceShort" = "外观";
+"settings.tabs.aboutShort" = "关于";
+"settings.tabs.general" = "通用";
+"settings.tabs.network" = "网络与内核";
+"overview.defaultOutlet" = "默认出口";
+"overview.lastKnown" = "上次确认";
+"proxies.layout.list" = "列表视图";
+"proxies.layout.grid" = "网格视图";
+"requests.disconnectMenu" = "断开连接";
+"feedback.route" = "未能确认是否已切换到「%@」。请检查当前节点。";
+"feedback.logs" = "查看日志";
+"feedback.dismiss" = "关闭提示";
+"feedback.retry" = "重新检查";
+"settings.tabs.label" = "设置分类";
+
+/* MARK: - Empty states */
+"empty.search" = "没有匹配“%@”的结果";
+"empty.paused" = "已暂停刷新。点按「继续」查看最新记录。";
+"common.retry" = "重试";
+"requests.empty.search" = "没有匹配“%@”的连接";
+"requests.empty.filtered" = "没有符合当前筛选条件的连接";
+"rules.empty.note" = "当前配置没有可显示的规则。可在「配置文件」中检查规则设置。";
+"rules.loadFailed" = "无法加载分流规则";
+"rules.unavailable" = "未能从内核读取规则，请稍后重试。";
+"usage.loadFailed" = "无法读取流量记录";
+"proxies.empty.note" = "当前配置没有可显示的节点。可在「配置文件」中检查策略组。";
+"proxies.empty.filtered" = "当前策略组没有可显示的节点";
+"offline.emptyNote" = "可在「配置文件」中查看或切换当前配置。";
+"logs.empty.note" = "内核运行和配置变更产生的日志会显示在这里。";
+"logs.empty.filtered" = "当前级别没有日志";
+"providers.loadFailed" = "无法加载外部资源";
+"providers.interrupted" = "内核状态已变化，请重新打开此窗口。";
