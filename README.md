@@ -89,6 +89,7 @@ Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://g
 2. **Import a profile** — Drag and drop a trusted UTF-8 YAML file onto the window (`⌘O`), or open **Profiles** to add an HTTPS subscription.
 3. **Review & activate** — Inspect the parsed summary, effective fields, and any local DNS consent prompts in **Profiles → Review**, then activate and press `⌘R` to start the core.
 4. **Route traffic** — Configure apps manually with the mixed HTTP/SOCKS5 port (`127.0.0.1:7890`, falling back to `17890` if occupied), enable **System Proxy**, or turn on **TUN Smart Takeover**.
+5. **Identify processes (optional)** — **Settings → Network & Core → Requests → Always identify processes** is off by default. Mihomo normally looks up processes only when routing rules require it. Turning this on checks each new connection and adds CPU overhead. Existing connections keep their original labels. An explicit `find-process-mode` in the profile takes precedence.
 
 ### Enabling TUN Smart Takeover
 

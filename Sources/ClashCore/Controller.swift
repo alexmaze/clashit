@@ -140,6 +140,30 @@ public struct Controller: Sendable {
         _ = try await request("/configs", "PATCH", body: ["mode": mode.rawValue])
     }
 
+    public func processMode() async throws -> String? {
+        struct Config: Decodable {
+            let mode: String?
+            enum CodingKeys: String, CodingKey { case mode = "find-process-mode" }
+        }
+        return try JSONDecoder().decode(Config.self, from: await request("/configs")).mode
+    }
+
+    public func setAlwaysFindProcess(_ enabled: Bool) async throws {
+        let mode = enabled ? "always" : "strict"
+        let previous = try await processMode()
+        guard previous != mode else { return }
+        guard let previous, ["strict", "always"].contains(previous) else {
+            throw Problem(L10n.t("settings.processLookup.failed"))
+        }
+        do {
+            _ = try await request("/configs", "PATCH", body: ["find-process-mode": mode])
+            guard try await processMode() == mode else { throw Problem(L10n.t("settings.processLookup.failed")) }
+        } catch {
+            _ = try? await request("/configs", "PATCH", body: ["find-process-mode": previous])
+            throw error
+        }
+    }
+
     public func logLevel() async throws -> LogLevel {
         struct Config: Decodable, Sendable {
             let level: String?

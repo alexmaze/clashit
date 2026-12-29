@@ -174,6 +174,11 @@
 "settings.menubar.showRate" = "Show live download & upload rates";
 "settings.menubar.showRateNote" = "Follows the data source selected in Overview.";
 
+"settings.processLookup.title" = "Always identify processes";
+"settings.processLookup.note" = "Look up the process for every new connection. This uses more CPU. When off, only routing rules trigger lookups. Explicit profile settings take precedence.";
+"settings.processLookup.profile" = "The active profile specifies %@, so this switch has no effect on it.";
+"settings.processLookup.failed" = "Could not confirm the process lookup setting on the core. Please try again.";
+"audit.processLookup" = "always · Look up the process for every new connection";
 "settings.proxy.section" = "System Proxy";
 "settings.proxy.bypassLabel" = "Bypass List";
 "settings.proxy.fillDefault" = "Fill Recommended";

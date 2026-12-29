@@ -165,11 +165,16 @@ public enum Engine {
         fileprivate let health: TunnelHealth
         public let audit: ConfigurationAudit
         public func reload(_ profile: Profile) async throws {
+            // A live settings change may have superseded the launch-time preference.
+            let alwaysFindProcess =
+                audit.profileProcessMode == nil ? try await api.processMode() == "always" : false
             let result = try Configuration.compile(
-                profile, port: port, controller: controller, secret: secret, tunnel: tunnel)
+                profile, port: port, controller: controller, secret: secret, tunnel: tunnel,
+                alwaysFindProcess: alwaysFindProcess)
             try result.audit.requireReady()
             guard profile.id == origin, profile.revision == revision,
                 result.audit.listener == audit.listener, result.audit.resolvers == audit.resolvers,
+                result.audit.profileProcessMode == audit.profileProcessMode,
                 !audit.dynamicResources, !result.audit.dynamicResources
             else {
                 throw Problem(L10n.t("error.engine.reloadRestartRequired"))
@@ -248,7 +253,7 @@ public enum Engine {
 
     public static func prepare(
         profile: Profile, path: String, directory: URL, port: Int,
-        tunnelHandle: FileHandle? = nil,
+        tunnelHandle: FileHandle? = nil, alwaysFindProcess: Bool = false,
         log: @escaping @Sendable (String) -> Void
     ) async throws -> Launch {
         guard FileManager.default.isExecutableFile(atPath: path) else {
@@ -258,7 +263,8 @@ public enum Engine {
         while control == port { control = try freePort() }
         let secret = UUID().uuidString
         let result = try Configuration.compile(
-            profile, port: port, controller: control, secret: secret, tunnel: tunnelHandle != nil)
+            profile, port: port, controller: control, secret: secret, tunnel: tunnelHandle != nil,
+            alwaysFindProcess: alwaysFindProcess)
         try result.audit.requireReady()
         let yaml = result.yaml
         let home =

@@ -27,7 +27,9 @@ extension Client {
         defer { try? FileManager.default.removeItem(at: dir) }
         let file: String
         if let executable { file = executable } else { file = try await kernel.verifiedPath() }
-        let item = try await Engine.prepare(profile: profile, path: file, directory: dir, port: port) { _ in }
+        let item = try await Engine.prepare(
+            profile: profile, path: file, directory: dir, port: port, alwaysFindProcess: alwaysFindProcess
+        ) { _ in }
         item.stop()
         if tunnel.active { try Configuration.audit(profile, port: port, tunnel: true).requireReady() }
         if let listener = item.audit.listener, launch?.audit.listener?.address != listener.address {

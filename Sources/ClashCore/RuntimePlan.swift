@@ -53,6 +53,7 @@ public struct ConfigurationAudit: Sendable {
     public var externalResolvers: [String] { resolvers.map { $0.host + ":" + String($0.port) } }
     public internal(set) var nodeUsesListener = false
     public internal(set) var dynamicResources = false
+    public internal(set) var profileProcessMode: String?
     public var blocked: Bool { rows.contains { $0.kind == .conflict } }
     public var needsConsent: Bool { rows.contains { $0.kind == .review } }
     public func requireReady() throws {
@@ -150,8 +151,13 @@ extension Configuration {
         return root
     }
 
-    public static func audit(_ profile: Profile, port: Int, tunnel: Bool = false) throws -> ConfigurationAudit {
-        try compile(profile, port: port, controller: nil, secret: "audit-placeholder", tunnel: tunnel).audit
+    public static func audit(
+        _ profile: Profile, port: Int, tunnel: Bool = false, alwaysFindProcess: Bool = false
+    ) throws -> ConfigurationAudit {
+        try compile(
+            profile, port: port, controller: nil, secret: "audit-placeholder", tunnel: tunnel,
+            alwaysFindProcess: alwaysFindProcess
+        ).audit
     }
 
     public static func changes(_ profile: Profile, comparedTo previous: Profile?) throws -> [String] {
@@ -199,9 +205,10 @@ extension Configuration {
         return L10n.t("common.valueRedacted")
     }
 
-    static func compile(_ profile: Profile, port: Int, controller: Int?, secret: String, tunnel: Bool) throws
-        -> RuntimePlan
-    {
+    static func compile(
+        _ profile: Profile, port: Int, controller: Int?, secret: String, tunnel: Bool,
+        alwaysFindProcess: Bool = false
+    ) throws -> RuntimePlan {
         guard (1024...65535).contains(port), controller.map({ (1024...65535).contains($0) && $0 != port }) ?? true
         else {
             throw Problem(L10n.t("error.yaml.invalidPorts"))
@@ -293,6 +300,12 @@ extension Configuration {
             audit.note(
                 name, .original,
                 size.map { L10n.t("count.fromSourceItems", $0) } ?? L10n.t("audit.original.preserved"))
+        }
+        if let mode = root["find-process-mode"] {
+            audit.profileProcessMode = sourceSummary("find-process-mode", mode)
+        } else if alwaysFindProcess {
+            pairs.append(("find-process-mode", "always"))
+            audit.note("find-process-mode", .user, L10n.t("audit.processLookup"))
         }
         if tunnel {
             let usesResolver = root["dns"]?["enable"]?.bool == true

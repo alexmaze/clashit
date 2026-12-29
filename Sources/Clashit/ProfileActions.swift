@@ -7,7 +7,7 @@ extension Client {
     func prepare(_ profile: Profile, tunnelHandle: FileHandle? = nil) async throws -> Engine.Launch {
         try await Engine.prepare(
             profile: profile, path: try await kernel.verifiedPath(), directory: directory, port: port,
-            tunnelHandle: tunnelHandle
+            tunnelHandle: tunnelHandle, alwaysFindProcess: alwaysFindProcess
         ) {
             [weak self] text in
             Task { @MainActor in self?.append(text) }

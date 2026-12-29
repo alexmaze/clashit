@@ -4,6 +4,14 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-29
+
+### Added
+- Enable **Always identify processes** in Settings → Network & Core → Requests to look up the originating process for each new connection without restarting Mihomo. The setting is off by default and persists across launches. An explicit `find-process-mode` in a profile takes precedence.
+
+### Changed
+- The built-in direct profile now follows the same preference as imported profiles. With the switch off, Mihomo looks up processes only when routing rules require it.
+
 ## [0.7.2] - 2026-12-29
 
 ### Fixed

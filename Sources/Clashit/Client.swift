@@ -170,6 +170,9 @@ struct LogEntry: Identifiable {
     let appUpdate: AppUpdateState
     var installingAppUpdate = false
     var logLevel: LogLevel = .info
+    private let processDefaults: UserDefaults
+    private(set) var alwaysFindProcess: Bool
+    private(set) var processLookupError: String?
     var showRate = UserDefaults.standard.bool(forKey: "showRate") {
         didSet {
             UserDefaults.standard.set(showRate, forKey: "showRate")
@@ -361,10 +364,13 @@ struct LogEntry: Identifiable {
     init(
         directory: URL = URL.applicationSupportDirectory.appendingPathComponent("Clashit", isDirectory: true),
         storage: ProfileStore? = nil, localPort: Int? = nil, kernelStore: KernelStore? = nil,
-        updater: KernelUpdater = KernelUpdater(), backgroundUpdates: Bool = false
+        updater: KernelUpdater = KernelUpdater(), backgroundUpdates: Bool = false,
+        processDefaults: UserDefaults = .standard
     ) {
         self.directory = directory
         self.updater = updater
+        self.processDefaults = processDefaults
+        alwaysFindProcess = processDefaults.bool(forKey: "alwaysFindProcess")
         appUpdate = AppUpdateState(directory: directory)
         kernel = KernelManager(
             store: kernelStore ?? .application(directory: directory),
@@ -566,6 +572,7 @@ struct LogEntry: Identifiable {
         launch?.stop()
         history.flush()
         launch = nil
+        processLookupError = nil
         version = ""
         started = nil
         stats = nil
@@ -719,6 +726,24 @@ struct LogEntry: Identifiable {
         perform(.mode) { item in
             try await item.api.changeMode(value)
             if self.launch?.process === item.process { self.mode = value }
+        }
+    }
+
+    func setAlwaysFindProcess(_ enabled: Bool) {
+        guard !busy, enabled != alwaysFindProcess else { return }
+        processLookupError = nil
+        job(L10n.t("settings.processLookup.title")) {
+            if let item = self.launch, item.audit.profileProcessMode == nil {
+                do {
+                    try await item.api.setAlwaysFindProcess(enabled)
+                    guard self.launch?.process === item.process else { return }
+                } catch {
+                    self.processLookupError = L10n.t("settings.processLookup.failed")
+                    return
+                }
+            }
+            self.processDefaults.set(enabled, forKey: "alwaysFindProcess")
+            self.alwaysFindProcess = enabled
         }
     }
 

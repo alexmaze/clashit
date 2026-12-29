@@ -28,7 +28,6 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "EB761EA5-D7A7-4B73-B295-4CE52A6F98B0")!, name: "Local Direct",
         yaml: """
             mode: rule
-            find-process-mode: always
             proxy-groups:
               - name: Default
                 type: select

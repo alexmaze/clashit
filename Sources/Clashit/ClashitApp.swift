@@ -455,6 +455,19 @@ struct Preferences: View {
     }
 
     @ViewBuilder private var network: some View {
+        Section(L10n.t("page.requests")) {
+            Toggle(
+                L10n.t("settings.processLookup.title"),
+                isOn: Binding(get: { client.alwaysFindProcess }, set: client.setAlwaysFindProcess)
+            ).disabled(client.busy || client.review != nil)
+            Text(L10n.t("settings.processLookup.note")).font(.callout).foregroundStyle(.secondary)
+            if let mode = client.launch?.audit.profileProcessMode {
+                Text(L10n.t("settings.processLookup.profile", mode)).font(.callout).foregroundStyle(.secondary)
+            }
+            if let error = client.processLookupError {
+                Text(error).font(.callout).foregroundStyle(.orange)
+            }
+        }
         Section(L10n.t("settings.proxy.section")) {
             TextField(
                 L10n.t("settings.proxy.bypassLabel"),

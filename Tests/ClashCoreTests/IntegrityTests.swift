@@ -516,3 +516,22 @@ private final class AppUpdateMockProtocol: URLProtocol, @unchecked Sendable {
     let leftover = (try? FileManager.default.contentsOfDirectory(atPath: staging.path)) ?? []
     #expect(leftover.isEmpty)
 }
+
+@Test func processLookupRespectsProfileAndTunnel() throws {
+    for tunnel in [false, true] {
+        for enabled in [false, true] {
+            for explicit in [nil, "strict", "off", "always"] as [String?] {
+                var profile = Profile.local
+                if let explicit { profile.yaml += "\nfind-process-mode: \(explicit)" }
+                let plan = try Configuration.compile(
+                    profile, port: 7890, controller: 9090, secret: "test", tunnel: tunnel,
+                    alwaysFindProcess: enabled)
+                let root = try #require(try compose(yaml: plan.yaml))
+                #expect(root["find-process-mode"]?.string == (explicit ?? (enabled ? "always" : nil)))
+                #expect(plan.audit.profileProcessMode == explicit)
+                let rows = plan.audit.rows.filter { $0.key == "find-process-mode" }
+                #expect(rows.map(\.kind) == (explicit != nil ? [.original] : enabled ? [.user] : []))
+            }
+        }
+    }
+}

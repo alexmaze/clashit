@@ -114,10 +114,12 @@ struct ProfileReview: View {
         let previous = old
         let port = client.port
         let tun = client.tunnel.active
+        let alwaysFindProcess = client.alwaysFindProcess
         let p = profile
         do {
             let (plan, diff, names) = try await Task.detached(priority: .userInitiated) {
-                let result = try Configuration.audit(p, port: port, tunnel: tun)
+                let result = try Configuration.audit(
+                    p, port: port, tunnel: tun, alwaysFindProcess: alwaysFindProcess)
                 let diff = try Configuration.changes(p, comparedTo: previous)
                 let names = try OfflineProfile(p).servers.keys.sorted()
                 return (result, diff, names)
