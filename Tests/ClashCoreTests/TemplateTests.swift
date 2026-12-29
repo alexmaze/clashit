@@ -1,3 +1,4 @@
+import ClashL10n
 import CryptoKit
 import Foundation
 import Testing
@@ -355,4 +356,119 @@ private func sendBytes(_ data: [UInt8], to fd: Int32) throws {
     #expect(db.following(first) == first)
     #expect(db.following(first, retry: true).template == template)
     #expect(try ProfileLibrary.openArchive(db.archiveData()) == db)
+}
+
+private func remoteLaunch(home: URL, source: Int, proxy: Bool = false) async throws -> Engine.Launch {
+    let feed = "type: http, url: http://127.0.0.1:\(source)/feed, path: ./feed.yaml, interval: 3600"
+    let yaml =
+        proxy
+        ? """
+        proxy-providers:
+          Slow: {\(feed)}
+        proxy-groups: [{name: Test, type: select, proxies: [DIRECT], use: [Slow]}]
+        rules: ["MATCH,DIRECT"]
+        """
+        : """
+        rule-providers:
+          Slow: {\(feed), behavior: domain}
+        rules: ["RULE-SET,Slow,DIRECT", "MATCH,DIRECT"]
+        """
+    return try await Engine.prepare(
+        profile: Profile(name: "Remote", yaml: "log-level: silent\n" + yaml),
+        path: testKernel, directory: home, port: Engine.freePort()
+    ) { _ in }
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: testKernel)), arguments: [false, true])
+func providerStartupWaitsForForwarding(proxy: Bool) async throws {
+    let home = URL.temporaryDirectory.appendingPathComponent("Remote feeds \(UUID())")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let source = try Engine.freePort()
+    let listener = try loopbackSocket(port: source, listener: true)
+    defer { close(listener) }
+    let item = try await remoteLaunch(home: home, source: source, proxy: proxy)
+    defer { item.stop() }
+    let feed = Task.detached {
+        try #require(readable(listener))
+        let fd = accept(listener, nil, nil)
+        try #require(fd >= 0)
+        defer { close(fd) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout.size(ofValue: on)))
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        try #require(readable(fd) && recv(fd, &buffer, buffer.count, 0) > 0)
+        try await Task.sleep(for: .milliseconds(1200))
+        let body =
+            proxy
+            ? "proxies:\n  - {name: Local, type: http, server: 127.0.0.1, port: 1}\n"
+            : "payload:\n  - '+.example.org'\n"
+        let response = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)"
+        try sendBytes(Array(response.utf8), to: fd)
+    }
+    _ = try await item.start()
+    let provider = try await item.api.providers(proxy ? .proxies : .rules).first { $0.name == "Slow" }
+    #expect((proxy ? provider?.proxies?.count : provider?.ruleCount) == 1)
+    try await feed.value
+    #expect(try await Loopback.run(port: item.port, rounds: 1).bytes > 0)
+    if !proxy && ProcessInfo.processInfo.environment["CLASHIT_NETWORK_TEST"] == "1" {
+        for path in [ExitProof.Path.http, .socks] {
+            let sample = try await ExitProof.verify(
+                path, item: item, target: .standard, mode: .rule,
+                proxies: item.api.proxies(), requireProxy: false)
+            #expect(sample.node == "DIRECT")
+        }
+    }
+}
+
+private func checkProviderCleanup(_ item: Engine.Launch) throws {
+    #expect(!item.process.isRunning)
+    #expect(!FileManager.default.fileExists(atPath: item.directory.appendingPathComponent("core.pid").path))
+    let names = try FileManager.default.contentsOfDirectory(atPath: item.file.deletingLastPathComponent().path)
+    #expect(!names.contains { $0.hasPrefix(".clashit-ready-") || $0.hasPrefix("runtime-") })
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: testKernel)), arguments: [false, true])
+func providerStartupFailedDownload(proxy: Bool) async throws {
+    let home = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let item = try await remoteLaunch(home: home, source: 1, proxy: proxy)
+    defer { item.stop() }
+    do {
+        _ = try await item.start(providerTimeout: .seconds(10))
+        Issue.record("An unavailable provider was accepted")
+    } catch let error as Problem {
+        #expect(
+            error.message
+                == L10n.t(proxy ? "error.engine.proxyProvidersFailed" : "error.engine.ruleProvidersFailed"))
+    }
+    try checkProviderCleanup(item)
+}
+
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: testKernel)), arguments: [false, true])
+func providerStartupInterrupted(cancel: Bool) async throws {
+    let home = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let source = try Engine.freePort()
+    let listener = try loopbackSocket(port: source, listener: true)
+    defer { close(listener) }
+    let item = try await remoteLaunch(home: home, source: source)
+    defer { item.stop() }
+    let start = Task { try await item.start(providerTimeout: cancel ? .seconds(5) : .milliseconds(350)) }
+    if cancel {
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: item.file.path) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(item.process.isRunning)
+        #expect(!FileManager.default.fileExists(atPath: item.file.path))
+        start.cancel()
+    }
+    do {
+        _ = try await start.value
+        Issue.record("A hung provider was accepted")
+    } catch is CancellationError {
+        #expect(cancel)
+    } catch let error as Problem {
+        #expect(!cancel && error.message == L10n.t("error.engine.providerTimeout"))
+    }
+    try checkProviderCleanup(item)
 }

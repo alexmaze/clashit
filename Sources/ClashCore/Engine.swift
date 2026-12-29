@@ -199,8 +199,78 @@ public enum Engine {
             return version
         }
 
+        // Mihomo accepts controller requests and SOCKS greetings during OnInnerLoading.
+        // -post-up runs after OnRunning even if a provider failed, so check its data too.
+        private func installReadySignal() async throws -> URL? {
+            guard audit.dynamicResources else { return nil }
+            let help = Process()
+            help.executableURL = URL(fileURLWithPath: executablePath)
+            help.arguments = ["-h"]
+            help.standardInput = FileHandle.nullDevice
+            let output = try await ChildProcess(help).runCapturing(timeout: 2, maxBytes: 16384)
+            guard String(decoding: output.stdout + output.stderr, as: UTF8.self).contains("-post-up ") else {
+                return nil
+            }
+            // Executed by a shell in the private working directory. Only use a generated
+            // basename here, never profile text or the path to the working directory.
+            let name = ".clashit-ready-\(UUID().uuidString)"
+            process.arguments = (process.arguments ?? []) + ["-post-up", "/usr/bin/touch \(name)"]
+            return file.deletingLastPathComponent().appendingPathComponent(name)
+        }
+
+        private func hasMissingProviders(_ kind: Provider.Kind, names: Set<String>) async throws -> Bool {
+            guard !names.isEmpty else { return false }
+            let providers: [Provider]
+            do {
+                providers = try await api.providers(kind)
+            } catch {
+                try Task.checkCancellation()
+                throw Problem(L10n.t("error.engine.providerStatusFailed"))
+            }
+            let loaded = providers.filter { provider in
+                switch kind {
+                case .proxies: return provider.proxies?.isEmpty == false
+                case .rules:
+                    // A deliberately empty rule list can still have a successful update.
+                    return (provider.ruleCount ?? 0) > 0
+                        || provider.updatedAt.map { !$0.isEmpty && !$0.hasPrefix("0001-") } == true
+                }
+            }
+            return !names.isSubset(of: loaded.map(\.name))
+        }
+
+        private func waitForProviders(signal: URL?, timeout: Duration) async throws {
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                try Task.checkCancellation()
+                guard process.isRunning else { throw Problem(L10n.t("error.engine.earlyExit")) }
+                if signal.map({ FileManager.default.fileExists(atPath: $0.path) }) ?? true {
+                    // Older external kernels lack -post-up. Poll their provider state instead.
+                    let missingProxies = try await hasMissingProviders(.proxies, names: audit.remoteProxies)
+                    let missingRules = try await hasMissingProviders(.rules, names: audit.remoteRules)
+                    if !missingProxies && !missingRules { return }
+                    if signal != nil {
+                        let key =
+                            missingProxies
+                            ? "error.engine.proxyProvidersFailed" : "error.engine.ruleProvidersFailed"
+                        throw Problem(L10n.t(key))
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(signal == nil ? 300 : 100))
+            }
+            throw Problem(L10n.t("error.engine.providerTimeout"))
+        }
+
         public func start() async throws -> String {
+            // Mihomo initializes proxy and rule providers in two successive phases.
+            try await start(providerTimeout: .seconds(45))
+        }
+
+        func start(providerTimeout: Duration) async throws -> String {
             defer { try? FileManager.default.removeItem(at: file) }
+            let signal = try await installReadySignal()
+            defer { if let signal { try? FileManager.default.removeItem(at: signal) } }
+            try Task.checkCancellation()
             try audit.listener?.checkVacant()
             try child.launch()
             let pid = process.processIdentifier
@@ -220,6 +290,10 @@ public enum Engine {
                     if let version = try? await api.version(), Loopback.acceptsSOCKS(port: port),
                         !tunnel || health.ready
                     {
+                        if audit.dynamicResources {
+                            try? FileManager.default.removeItem(at: file)
+                            try await waitForProviders(signal: signal, timeout: providerTimeout)
+                        }
                         try await checkListener()
                         return version
                     }
@@ -249,6 +323,26 @@ public enum Engine {
                 try? FileManager.default.removeItem(at: url)
             }
         }
+    }
+
+    static func validate(_ check: Process, timeout: TimeInterval = 30) async throws {
+        let result = try await ChildProcess(check).runCapturing(timeout: timeout)
+        try Task.checkCancellation()
+        guard !result.ok else { return }
+        // Only report fixed, localized categories. Neither logs nor profile history may contain parser text.
+        let output = String(decoding: result.stdout + result.stderr, as: UTF8.self).lowercased()
+        let databases = ["mmdb", "geoip.dat", "geosite.dat", "asn.mmdb"]
+        if result.timedOut {
+            let downloading = databases.contains { name in
+                output.contains("can't find \(name), start download")
+                    || output.contains("\(name) invalid, remove and download")
+            }
+            throw Problem(L10n.t(downloading ? "error.engine.geoTimeout" : "error.engine.validationTimeout"))
+        }
+        if databases.contains(where: { output.contains("can't download \($0)") }) {
+            throw Problem(L10n.t("error.engine.geoDownloadFailed"))
+        }
+        throw Problem(L10n.t("error.engine.validationFailed"))
     }
 
     public static func prepare(
@@ -282,7 +376,7 @@ public enum Engine {
         }
         if let template = profile.template {
             for key in template.feeds where !template.disabled.contains(key) {
-                try template.packs[key]?.install(in:home)
+                try template.packs[key]?.install(in: home)
             }
         }
         let file = home.appendingPathComponent("runtime-\(UUID().uuidString).yaml")
@@ -308,6 +402,8 @@ public enum Engine {
                 process.arguments =
                     ["-c", #"exec 3<&0 </dev/null; exec "$@""#, "Clashit", path] + (process.arguments ?? [])
             }
+            // Validation uses bounded capture. Never forward parser output, which can contain credentials.
+            if !args.isEmpty { return process }
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -318,7 +414,7 @@ public enum Engine {
                     handle.readabilityHandler = nil
                     if let tail = lines.flush() {
                         if monitoringTunnel { health.append(tail) }
-                        if args.isEmpty { log(tail.replacingOccurrences(of: secret, with: "***")) }
+                        log(tail.replacingOccurrences(of: secret, with: "***"))
                     }
                     return
                 }
@@ -326,19 +422,13 @@ public enum Engine {
                 guard !ready.isEmpty else { return }
                 let joined = ready.joined(separator: "\n")
                 if monitoringTunnel { health.append(joined + "\n") }
-                // Parser diagnostics may contain the entire YAML line, including credentials.
-                if args.isEmpty {
-                    log(joined.replacingOccurrences(of: secret, with: "***"))
-                }
+                log(joined.replacingOccurrences(of: secret, with: "***"))
             }
             return process
         }
         let check = makeProcess(["-t"])
         do {
-            guard try await ChildProcess(check).run(timeout: 30) else {
-                throw Problem(L10n.t("error.engine.validationFailed"))
-            }
-            try Task.checkCancellation()
+            try await validate(check)
             return Launch(
                 origin: profile.id, revision: profile.revision, port: port, controller: control, secret: secret,
                 tunnel: tunnelHandle != nil, directory: directory, executablePath: path, health: health,

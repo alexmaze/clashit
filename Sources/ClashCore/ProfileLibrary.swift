@@ -201,6 +201,11 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
         if record.running, let current { remember(record.selections, for: current) }
         trial = record
     }
+    public mutating func recordPreflightFailure(_ revision: UUID, reason: String) {
+        guard trial == nil, let index = pending.firstIndex(where: { $0.id == revision && !$0.needsSource })
+        else { return }
+        pending[index].reason = reason
+    }
     public mutating func abort(_ message: String, warning: String? = nil) {
         if let index = pending.firstIndex(where: { $0.id == trial?.revision }) { pending[index].reason = message }
         trial = nil

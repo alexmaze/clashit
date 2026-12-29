@@ -62,6 +62,7 @@ struct PendingVersions: View {
                             }
                             Menu {
                                 if !item.needsSource {
+                                    Button(L10n.t("page.geo")) { client.showGeo(item.id) }
                                     Button(L10n.t("pending.menu.viewAndEdit")) { client.composer = p }
                                     if let url = p.subscription {
                                         Button(L10n.t("pending.refetch")) { client.subscribe(url, replacing: p) }

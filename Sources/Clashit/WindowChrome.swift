@@ -143,6 +143,7 @@ struct AlpineWindow: View {
         case .rules: RulesPage(client: client)
         case .tools: ToolsPage(client: client)
         case .logs: Logs(client: client)
+        case .geo: GeoPage(client: client)
         }
     }
 }
@@ -182,7 +183,7 @@ struct Sidebar: View {
             }
             group(L10n.t("sidebar.group.monitor"), [.home, .connections, .usage])
             group(L10n.t("sidebar.group.manage"), [.nodes, .rules, .profiles])
-            group(L10n.t("sidebar.group.tools"), [.tools, .logs])
+            group(L10n.t("sidebar.group.tools"), [.tools, .logs, .geo])
             Spacer(minLength: 2)
             HStack(spacing: 6) {
                 if !compact {
@@ -194,7 +195,9 @@ struct Sidebar: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(client.active.displayName).font(InterfaceFont.body).lineLimit(1)
                                 Text(
-                                    client.version.isEmpty ? "Mihomo · " + client.state : "Mihomo " + client.version
+                                    client.operation
+                                        ?? (client.version.isEmpty
+                                            ? "Mihomo · " + client.state : "Mihomo " + client.version)
                                 ).font(.caption).foregroundStyle(Ink.quiet).lineLimit(1)
                             }
                         }

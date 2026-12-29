@@ -53,7 +53,9 @@ public struct ConfigurationAudit: Sendable {
     var mappedPeers: [String: Set<String>] = [:]
     public var externalResolvers: [String] { resolvers.map { $0.host + ":" + String($0.port) } }
     public internal(set) var nodeUsesListener = false
-    public internal(set) var dynamicResources = false
+    var remoteRules = Set<String>()
+    var remoteProxies = Set<String>()
+    public var dynamicResources: Bool { !remoteRules.isEmpty || !remoteProxies.isEmpty }
     public internal(set) var profileProcessMode: String?
     public var blocked: Bool { rows.contains { $0.kind == .conflict } }
     public var needsConsent: Bool { rows.contains { $0.kind == .review } }
@@ -275,12 +277,17 @@ extension Configuration {
             }
             if name == "proxy-providers" || name == "rule-providers" {
                 guard let providers = value.mapping else { throw Problem(L10n.t("error.yaml.invalidProviders")) }
-                for (_, provider) in providers {
+                for (key, provider) in providers {
                     if provider["type"]?.string == "file" {
                         if profile.template != nil && name == "rule-providers" { continue }
                         audit.note(name, .conflict, L10n.t("audit.conflict.providerFile"))
                     } else if provider["type"]?.string != "inline" {
-                        audit.dynamicResources = true
+                        guard let id = key.string else { throw Problem(L10n.t("error.yaml.invalidProviders")) }
+                        if name == "rule-providers" {
+                            audit.remoteRules.insert(id)
+                        } else {
+                            audit.remoteProxies.insert(id)
+                        }
                         audit.note(name, .original, L10n.t("audit.original.providerDynamic"))
                     }
                     if let path = provider["path"]?.string {

@@ -4,6 +4,16 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-29
+
+### Added
+- Open Geo Databases with ⌘9 to download, import, verify or remove GeoIP, GeoSite and ASN files for an active or pending profile without switching profiles.
+
+### Fixed
+- Profile review reuses the revision's Geo databases during isolated validation and keeps newly downloaded files for activation.
+- Wait for Mihomo to load remote rule and proxy providers before testing HTTPS connectivity. Report provider failures and timeouts separately, and restore the previous profile when a trial fails.
+- Keep validation errors visible on pending profiles and report observed REALITY handshake failures for single-node configurations.
+
 ## [0.8.0] - 2026-12-29
 
 ### Added

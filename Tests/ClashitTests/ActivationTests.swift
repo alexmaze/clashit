@@ -125,3 +125,169 @@ func trialCommitRefreshAndRollback() async throws {
     try await restarted.launch?.checkListener()
     #expect(restarted.mode == .global && restarted.proxies["GLOBAL"]?.now == "Local")
 }
+
+@MainActor @Test func preflightUsesOnlyIsolatedGeoDataAndKeepsSuccessfulDownloads() async throws {
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: dir) }
+    let (_, client) = try isolatedClient(dir)
+    try await client.stage(Profile(name: "Geo", yaml: Profile.example), downloaded: true, manual: false)
+    let candidate = try #require(client.library.pending.first)
+    let home = dir.appendingPathComponent("revisions/\(candidate.id)")
+    try Engine.directory(home)
+    for name in ["geoip.metadb", "cache.db", "providers.yaml"] {
+        try Data("original".utf8).write(to: home.appendingPathComponent(name))
+    }
+    try fm.createSymbolicLink(
+        at: home.appendingPathComponent("GeoIP.dat"), withDestinationURL: home.appendingPathComponent("cache.db"))
+    let binary = dir.appendingPathComponent("test-core")
+    let script = """
+        #!/bin/sh
+        set -eu
+        test "$5" = -t
+        test "$(cat geoip.metadb)" = original
+        test ! -e cache.db && test ! -e providers.yaml && test ! -e GeoIP.dat || exit 1
+        echo modified > geoip.metadb
+        echo downloaded > GeoSite.dat
+        echo private > cache.db
+        """
+    try Data(script.utf8).write(to: binary)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+    try client.kernel.select(.external, externalPath: binary.path)
+    try await client.preflight(candidate.profile)
+    #expect(try String(contentsOf: home.appendingPathComponent("geoip.metadb"), encoding: .utf8) == "original")
+    #expect(try String(contentsOf: home.appendingPathComponent("cache.db"), encoding: .utf8) == "original")
+    #expect(try String(contentsOf: home.appendingPathComponent("GeoSite.dat"), encoding: .utf8) == "downloaded\n")
+    #expect(client.library.pending == [candidate])
+}
+
+@MainActor @Test func failedPreflightUpdatesOnlyTheLatestPendingReason() async throws {
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let fm = FileManager.default
+    defer { try? fm.removeItem(at: dir) }
+    let (store, client) = try isolatedClient(dir)
+    try await client.stage(Profile(name: "First", yaml: Profile.example), downloaded: true, manual: false)
+    let prior = try #require(client.library.pending.first)
+    try await client.stage(Profile(name: "Second", yaml: Profile.example), downloaded: true, manual: false)
+    let id = try #require(client.library.pending.first?.id)
+    var state = client.library
+    state.recordPreflightFailure(id, reason: "previous HTTPS failure")
+    try client.persist(state)
+    let binary = dir.appendingPathComponent("test-core")
+    let script = """
+        #!/bin/sh
+        echo partial > geoip.metadb
+        echo "can't download MMDB: https://example.org/secret" >&2
+        exit 1
+        """
+    try Data(script.utf8).write(to: binary)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+    try client.kernel.select(.external, externalPath: binary.path)
+    await #expect(throws: Problem.self) {
+        try await client.applyVersion(id, consent: nil, desired: .rule, globalNode: nil)
+    }
+    let saved = try store.library()
+    #expect(saved.pending.first?.reason == L10n.t("error.engine.geoDownloadFailed"))
+    #expect(saved.pending.last == prior)
+    #expect(saved.trial == nil && saved.warning == nil && !client.running)
+    #expect(!fm.fileExists(atPath: dir.appendingPathComponent("revisions/\(id)/geoip.metadb").path))
+    #expect(!client.logs.contains { $0.text.contains("secret") })
+}
+
+private let testGeoDatabase = ProcessInfo.processInfo.environment["CLASHIT_TEST_MMDB"]
+
+@MainActor @Test(.enabled(if: testGeoDatabase != nil))
+func offlineGeoPreflightWithMihomo() async throws {
+    let fm = FileManager.default
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: dir) }
+    let (_, client) = try isolatedClient(dir)
+    let binary = dir.appendingPathComponent("offline-core")
+    let path = ProcessInfo.processInfo.environment["CLASHIT_TEST_MIHOMO"] ?? Engine.defaultPath
+    try fm.createSymbolicLink(atPath: dir.appendingPathComponent("core").path, withDestinationPath: path)
+    let wrapped = """
+        #!/bin/sh
+        exec /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny network*)' "${0%/*}/core" "$@"
+        """
+    try Data(wrapped.utf8).write(to: binary)
+    try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+    try client.kernel.select(.external, externalPath: binary.path)
+    let profile = Profile(
+        name: "Offline GeoIP",
+        yaml: """
+            rule-providers:
+              local-test: {type: http, behavior: domain, url: "https://example.org/unused"}
+            rules:
+              - RULE-SET,local-test,DIRECT
+              - GEOIP,CN,DIRECT,no-resolve
+              - MATCH,DIRECT
+            """)
+    try await client.stage(profile, downloaded: true, manual: false)
+    let pending = try #require(client.library.pending.first)
+    do {
+        try await client.preflight(pending.profile)
+        Issue.record("GeoIP validation should require a database")
+    } catch let problem as Problem {
+        #expect(problem.message == L10n.t("error.engine.geoDownloadFailed"))
+    }
+    let home = dir.appendingPathComponent("revisions/\(pending.id)")
+    try Engine.directory(home)
+    let source = URL(fileURLWithPath: try #require(testGeoDatabase))
+    try fm.copyItem(at: source, to: home.appendingPathComponent("geoip.metadb"))
+    try await client.preflight(pending.profile)
+    #expect(try fm.contentsOfDirectory(atPath: home.path) == ["geoip.metadb"])
+    #expect(client.library.pending == [pending] && client.launch == nil)
+}
+
+@MainActor @Test func realityHintIsScopedToCurrentVerificationAndServer() throws {
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (_, client) = try isolatedClient(dir)
+    let profile = try OfflineProfile(
+        Profile(
+            name: "Single",
+            yaml: """
+                proxies: [{name: Test, type: http, server: 192.0.2.1, port: 443}]
+                rules: ["MATCH,Test"]
+                """))
+    let start = Date()
+    client.append("[TCP] dial error: 192.0.2.10:443 connect error: REALITY authentication failed")
+    #expect(!client.sawRealityFailure(since: start, profile: profile))
+    client.append("[TCP] dial error: 192.0.2.1:443 connect error: REALITY authentication failed")
+    #expect(client.sawRealityFailure(since: start, profile: profile))
+    #expect(!client.sawRealityFailure(since: .distantFuture, profile: profile))
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["CLASHIT_NETWORK_TEST"] == "1"))
+func providerStartupFailureRestoresVerifiedProfile() async throws {
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (store, client) = try isolatedClient(dir)
+    defer { client.forceStop() }
+    let baseline = Profile(name: "Baseline", yaml: Profile.local.yaml)
+    try await client.stage(baseline, downloaded: true, manual: false)
+    let first = try #require(client.library.pending.first?.id)
+    try await client.applyVersion(first, consent: nil, desired: .rule, globalNode: nil)
+    let original = try #require(client.launch)
+    let candidate = Profile(
+        name: "Unavailable",
+        yaml: """
+            rule-providers:
+              Feed: {type: http, behavior: domain, url: http://127.0.0.1:1/secret-feed, interval: 3600}
+            rules: ["RULE-SET,Feed,DIRECT", "MATCH,DIRECT"]
+            """)
+    try await client.stage(candidate, downloaded: true, manual: false)
+    let pending = try #require(client.library.pending.first?.id)
+    do {
+        try await client.applyVersion(pending, consent: nil, desired: .rule, globalNode: nil)
+        Issue.record("A configuration with a failed rule provider was activated")
+    } catch let error as Problem {
+        #expect(error.message.contains(L10n.t("error.engine.ruleProvidersFailed")))
+        #expect(error.message.contains(L10n.t("activation.status.restoredPrevious")))
+        #expect(!error.message.contains("secret-feed"))
+    }
+    let db = try store.library()
+    #expect(db.current?.revision == first && db.pending.first?.id == pending && db.trial == nil)
+    #expect(db.warning == nil && client.running && client.active.revision == first)
+    #expect(!original.process.isRunning && client.launch?.process.isRunning == true)
+}

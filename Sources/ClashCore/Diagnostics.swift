@@ -154,11 +154,13 @@ public struct OfflineProfile: Sendable {
     public let priorityCount: Int
     public let providerNames: [String]
     public let ruleProviders: [String]
+    public let geodataMode: Bool
     public init(_ profile: Profile) throws {
         let root = try Configuration.effectiveRoot(profile)
         func values(_ node: Node?) -> [String] { node?.sequence?.compactMap(\.string) ?? [] }
         let providers = root["proxy-providers"]?.mapping?.compactMap(\.key.string) ?? []
         providerNames = providers
+        geodataMode = root["geodata-mode"]?.bool == true
         ruleProviders = root["rule-providers"]?.mapping?.compactMap(\.key.string) ?? []
         var hosts: [String: String] = [:]
         for node in root["proxies"]?.sequence ?? [] {

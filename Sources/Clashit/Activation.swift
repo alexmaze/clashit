@@ -37,6 +37,8 @@ extension Client {
         defer { try? FileManager.default.removeItem(at: dir) }
         let file: String
         if let executable { file = executable } else { file = try await kernel.verifiedPath() }
+        let cache = PreflightCache(directory: directory, temporary: dir, profile: profile)
+        await cache?.seed()
         let item = try await Engine.prepare(
             profile: profile, path: file, directory: dir, port: port, alwaysFindProcess: alwaysFindProcess
         ) { _ in }
@@ -51,6 +53,9 @@ extension Client {
             throw Problem(L10n.t("activation.error.externalDNSFromStoppingCore"))
         }
         if let host = probeTarget.url.host { try await item.audit.checkExternalResolvers(host) }
+        if executable == nil, library.pending.contains(where: { $0.id == profile.revision }) {
+            await cache?.saveDownloads()
+        }
     }
 
     func applyVersion(
@@ -82,8 +87,13 @@ extension Client {
         let priorProcess = launch?.process
         guard !(priorProxy && !wasRunning) else { throw Problem(L10n.t("error.proxy.restoreFirst")) }
         do { try await preflight(p) } catch {
-            if (error as? Problem)?.message == L10n.t("error.engine.validationFailed") && !audit.dynamicResources {
-                recordTemplateFailure(p)
+            if let problem = error as? Problem, library == before {
+                var next = library
+                next.recordPreflightFailure(id, reason: problem.message)
+                if next != library { try persist(next) }
+                if problem.message == L10n.t("error.engine.validationFailed") && !audit.dynamicResources {
+                    recordTemplateFailure(p)
+                }
             }
             throw error
         }
@@ -257,6 +267,18 @@ extension Client {
         }
     }
 
+    // Keep the transport error. A simultaneous provider fetch may have used the
+    // same node, so report the handshake as an observation, not proof of the route.
+    func sawRealityFailure(since start: Date, profile: OfflineProfile) -> Bool {
+        guard profile.providerNames.isEmpty, profile.servers.count == 1,
+            let server = profile.servers.values.first, !server.isEmpty
+        else { return false }
+        return logs.reversed().prefix { $0.date >= start }.contains { entry in
+            entry.text.contains("error: \(server):") && entry.text.contains("connect error:")
+                && ProbeFailure.classify(Problem(entry.text)) == .reality
+        }
+    }
+
     func verifyTraffic(origin: Adapter) async throws -> Verification {
         guard let item = launch, let targetHost = probeTarget.url.host else {
             throw Problem(L10n.t("activation.error.coreNotReady"))
@@ -295,6 +317,7 @@ extension Client {
         let probe = probeTarget
         let expectedMode = mode
         for path in paths {
+            let start = Date()
             for attempt in 1...3 {
                 try Task.checkCancellation()
                 guard origin.sameNetwork(.current()), item.process === launch?.process, item.process.isRunning
@@ -319,7 +342,15 @@ extension Client {
                     checks.append("\(path.title) · HTTPS · \(route)" + (sample.rule.map { " · " + $0 } ?? ""))
                     break
                 } catch {
-                    if attempt == 3 { throw error }
+                    if attempt == 3 {
+                        if let problem = error as? Problem,
+                            problem.message == L10n.t("error.exit.connectionIncomplete", path.title),
+                            sawRealityFailure(since: start, profile: snapshot)
+                        {
+                            throw Problem(problem.message + " " + L10n.t("activation.error.realityObserved"))
+                        }
+                        throw error
+                    }
                     try await Task.sleep(for: .milliseconds(300))
                 }
             }

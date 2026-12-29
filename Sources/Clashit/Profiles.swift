@@ -84,6 +84,7 @@ struct Profiles: View {
                                     .accessibilityLabel(L10n.t("profiles.action.refreshSubscription"))
                                 }
                                 Menu {
+                                    Button(L10n.t("page.geo")) { client.showGeo(profile.revision) }
                                     let older = client.library.history.filter { $0.id == profile.id }
                                     if !older.isEmpty {
                                         Menu(L10n.t("profiles.menu.history")) {

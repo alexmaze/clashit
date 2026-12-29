@@ -233,6 +233,12 @@ func previewAppearance() async throws {
             ProfileReview(client: client, profile: candidate).themedSheet()
                 .environment(\.locale, Localization.shared.locale),
             "Review.png", NSSize(width: 660, height: 620), night: true)
+        client.page = .geo
+        let geo = GeoStore(directory: dir, revision: try #require(client.active.revision))
+        try geo.install(Data(count: 8_595_934), database: .country, replacing: nil)
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Geo.png", size, night: false)
         client.page = .nodes
         try await save(
             AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
@@ -276,6 +282,10 @@ func previewAppearance() async throws {
 
     Theme.shared.choice = .standard
     try await Localization.shared.withMainLanguage(.en) {
+        client.page = .geo
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Geo-en.png", NSSize(width: 900, height: 622), night: true)
         client.page = .home
         try await save(
             AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),

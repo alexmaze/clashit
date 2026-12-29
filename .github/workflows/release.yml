@@ -96,7 +96,7 @@ jobs:
       - name: Verify packaged offline startup
         env:
           CLASHIT_TEST_APP: ${{ github.workspace }}/dist/Clashit.app
-        run: swift test --filter 'kernelPackagedOfflineStartup|templateMihomoPreflight|templateLoopbackRoutes'
+        run: swift test --filter 'kernelPackagedOfflineStartup|templateMihomoPreflight|templateLoopbackRoutes|providerStartupWaitsForForwarding|providerStartupFailedDownload|providerStartupInterrupted'
 
       - name: Package zip archive
         run: |

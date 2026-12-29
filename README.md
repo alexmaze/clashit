@@ -42,6 +42,7 @@ Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://g
 - **Per-profile routing** — Keep a complete configuration or combine its nodes with a shared, editable template. The balanced preset provides ten groups, offline rules and optional community updates. [Template and rollback guide (Chinese)](docs/Rule-Templates.md)
 - **Encrypted Profile Vault & Safe Review** — Profiles, overrides, authorizations, and verification records are encrypted at rest with **AES-GCM** (`library.sealed`) using a key in your macOS Login Keychain. Changes to effective subscription settings (HTTPS only, ≤ 8 MB) are staged for review; local DNS listeners require explicit consent with wildcard binds narrowed to loopback; changes activate transactionally with automatic rollback.
 - **Deep Observability & Built-in Diagnostics** — Multi-filter Request Viewer (live + 500 recent connections, batch close, sanitized CSV export), 30-day hourly traffic history (`traffic.sqlite3`) by process, policy, and domain, concurrent latency benchmarks, single-node DNS/connection checks, Exit Proof verification, and a zero-internet 1.2 MB **Loopback Self-Test**.
+- **Geo Databases** — Press `⌘9` to manage GeoIP, GeoSite and ASN files for active or pending profiles. Download, verify offline, import or move files to the Trash without switching profiles.
 - **Seamless macOS Integration** — Launch at Login, optional auto-start restoring your last takeover mode, Hide Dock icon when windows are closed, customizable System Proxy bypass list, sleep/wake and network-change awareness, and full keyboard navigation (`⌘K` Command Palette).
 
 ## Gallery
@@ -107,7 +108,7 @@ Using normal HTTP/SOCKS5 proxy or System Proxy does **not** require the TUN help
 | Shortcut | Action |
 | --- | --- |
 | `⌘K` | Open Command Palette (pages, proxy nodes, outbound mode, copy shell proxy command) |
-| `⌘1` – `⌘8` | Switch sidebar pages in order |
+| `⌘1` – `⌘9` | Switch sidebar pages in order |
 | `⌘F` | Focus search in Requests, Proxies, Rules, or Logs (`Esc` to clear / unfocus) |
 | `⌃⌘S` | Collapse or expand the sidebar |
 | `⌘O` | Import a local YAML profile |

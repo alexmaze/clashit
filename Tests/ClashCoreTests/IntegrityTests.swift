@@ -535,3 +535,23 @@ private final class AppUpdateMockProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 }
+
+@Test func validationErrorsAreClassifiedWithoutExposingParserOutput() async throws {
+    for (line, stalls, key) in [
+        ("Can't find MMDB, start download", true, "error.engine.geoTimeout"),
+        ("start configuration", true, "error.engine.validationTimeout"),
+        ("can't download GeoSite.dat: Get https://example.org/secret", false, "error.engine.geoDownloadFailed"),
+        ("Can't find MMDB, start download\ninvalid proxy: password", false, "error.engine.validationFailed"),
+    ] {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "echo \"$1\" >&2; " + (stalls ? "exec sleep 5" : "exit 1"), "test", line]
+        do {
+            try await Engine.validate(task, timeout: 0.4)
+            Issue.record("Invalid configuration passed validation")
+        } catch let failure as Problem {
+            #expect(failure.message == L10n.t(key))
+        }
+        #expect(!task.isRunning)
+    }
+}

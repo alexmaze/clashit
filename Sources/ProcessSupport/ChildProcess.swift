@@ -58,7 +58,7 @@ package struct ChildProcess: Sendable {
     }
 
     package func runBlockingCapturing(timeout: TimeInterval, maxBytes: Int = 262_144) throws -> (
-        ok: Bool, stdout: Data, stderr: Data
+        ok: Bool, stdout: Data, stderr: Data, timedOut: Bool
     ) {
         let outPipe = Pipe()
         let errPipe = Pipe()
@@ -81,9 +81,10 @@ package struct ChildProcess: Sendable {
         }
         attach(outPipe.fileHandleForReading, to: outBuffer)
         attach(errPipe.fileHandleForReading, to: errBuffer)
-        let ok: Bool
+        let completed: Bool
         do {
-            ok = try runBlocking(timeout: timeout)
+            try launch()
+            completed = wait(timeout)
         } catch {
             outPipe.fileHandleForReading.readabilityHandler = nil
             errPipe.fileHandleForReading.readabilityHandler = nil
@@ -92,7 +93,7 @@ package struct ChildProcess: Sendable {
         _ = drained.wait(timeout: .now() + 1)
         outPipe.fileHandleForReading.readabilityHandler = nil
         errPipe.fileHandleForReading.readabilityHandler = nil
-        return (ok, outBuffer.data, errBuffer.data)
+        return (completed && task.terminationStatus == 0, outBuffer.data, errBuffer.data, !completed)
     }
 
     package func run(timeout: TimeInterval) async throws -> Bool {
@@ -109,7 +110,7 @@ package struct ChildProcess: Sendable {
     }
 
     package func runCapturing(timeout: TimeInterval, maxBytes: Int = 262_144) async throws -> (
-        ok: Bool, stdout: Data, stderr: Data
+        ok: Bool, stdout: Data, stderr: Data, timedOut: Bool
     ) {
         try Task.checkCancellation()
         return try await withTaskCancellationHandler {

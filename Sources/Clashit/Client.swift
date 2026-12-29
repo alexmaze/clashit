@@ -12,6 +12,7 @@ enum Page: String, CaseIterable, Identifiable {
     case profiles
     case tools
     case logs
+    case geo
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -23,6 +24,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .profiles: L10n.t("page.profiles")
         case .tools: L10n.t("page.diagnostics")
         case .logs: L10n.t("page.logs")
+        case .geo: L10n.t("page.geo")
         }
     }
     var symbol: String {
@@ -35,6 +37,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .profiles: "doc.text"
         case .tools: "magnifyingglass"
         case .logs: "terminal"
+        case .geo: "globe.asia.australia"
         }
     }
 }
@@ -217,6 +220,7 @@ struct LogEntry: Identifiable {
             UserDefaults.standard.set(port, forKey: "port")
         }
     }
+    var geoRevision: UUID?
     var page: Page = .home
     var compactSidebar = UserDefaults.standard.bool(forKey: "compactSidebar") {
         didSet { UserDefaults.standard.set(compactSidebar, forKey: "compactSidebar") }
@@ -530,7 +534,22 @@ struct LogEntry: Identifiable {
         let item = try await prepare(active, tunnelHandle: tunnelHandle)
         launch = item
         do {
-            version = try await item.start()
+            if item.audit.dynamicResources {
+                let previous = operation
+                let start = Date()
+                operation = L10n.t("state.loadingProviders")
+                defer { operation = previous }
+                do {
+                    version = try await item.start()
+                } catch let problem as Problem {
+                    guard let profile = try? OfflineProfile(active),
+                        sawRealityFailure(since: start, profile: profile)
+                    else { throw problem }
+                    throw Problem(problem.message + " " + L10n.t("activation.error.realityObserved"))
+                }
+            } else {
+                version = try await item.start()
+            }
             try await synchronize(item)
             if trialProfile == nil, let id = active.revision, let proof = library.evidence[id],
                 let name = proof.mode, let preferred = Mode(rawValue: name)
