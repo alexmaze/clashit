@@ -30,6 +30,13 @@ struct Connections: View {
     @LocalState private var confirm = false
     @LocalState private var confirmAll = false
     @LocalState private var bySize = false
+    @LocalState private var showFilters = false
+
+    private func resetFilters() {
+        filter = ConnectionFilter()
+        client.connectionQuery = ""
+    }
+
     private var all: [Track] {
         let live = client.ledger.live.values.sorted { $0.firstSeen > $1.firstSeen }
         return live + client.ledger.recent.reversed()
@@ -59,12 +66,26 @@ struct Connections: View {
                 } : filtered
             VStack(spacing: 0) {
                 HStack {
-                    Picker(L10n.t("requests.filter.status"), selection: $client.includeRecent) {
-                        Text(L10n.t("requests.filter.active")).tag(false)
-                        Text(L10n.t("requests.filter.withRecent")).tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 220)
+                    TextSegments(
+                        label: L10n.t("requests.filter.status"), selection: $client.includeRecent,
+                        options: [false, true]
+                    ) { recent in
+                        L10n.t(recent ? "requests.filter.withRecent" : "requests.filter.active")
+                    }
                     Text(L10n.t("count.connections", rows.count)).foregroundStyle(.secondary)
                     Spacer()
+                    Button {
+                        showFilters.toggle()
+                    } label: {
+                        Image(
+                            systemName: filter == ConnectionFilter()
+                                ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
+                        )
+                        .font(.system(size: 15)).foregroundStyle(
+                            filter == ConnectionFilter() ? Ink.sub : Ink.active)
+                    }.buttonStyle(LightButtonStyle(selected: showFilters))
+                        .help(L10n.t("requests.filters")).accessibilityLabel(L10n.t("requests.filters"))
+                        .accessibilityAddTraits(showFilters ? .isSelected : [])
                     ChoiceMenu(
                         title: bySize ? L10n.t("requests.filter.byTraffic") : L10n.t("requests.filter.newest")
                     ) {
@@ -80,25 +101,10 @@ struct Connections: View {
                             frozen == nil ? L10n.t("common.pause") : L10n.t("common.resume"),
                             systemImage: frozen == nil ? "pause.fill" : "play.fill")
                     }
-                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
-                HStack {
-                    ChoiceMenu(
-                        title: filter.network.isEmpty
-                            ? L10n.t("requests.filter.allProtocols") : filter.network.uppercased()
-                    ) {
-                        Picker(L10n.t("requests.filter.protocol"), selection: $filter.network) {
-                            Text(L10n.t("requests.filter.allProtocols")).tag("")
-                            Text("TCP").tag("tcp")
-                            Text("UDP").tag("udp")
-                        }.pickerStyle(.inline)
-                    }.fixedSize()
-                    TextField(L10n.t("requests.filter.process"), text: $filter.process).modifier(FieldSurface())
-                    TextField(L10n.t("requests.filter.policy"), text: $filter.policy).modifier(FieldSurface())
-                    Button(L10n.t("common.clear")) {
-                        filter = ConnectionFilter()
-                        client.connectionQuery = ""
-                    }
-                    Button(L10n.t("requests.action.exportRedacted")) { export(rows) }.disabled(rows.isEmpty)
+                    .buttonStyle(LightButtonStyle(selected: frozen != nil))
+                    Button(L10n.t("requests.action.exportRedacted"), systemImage: "square.and.arrow.up") {
+                        export(rows)
+                    }.labelStyle(.iconOnly).help(L10n.t("requests.action.exportRedacted")).disabled(rows.isEmpty)
                     Menu {
                         Button(
                             L10n.t("requests.action.disconnectMatching") + "  (\(matching.count))",
@@ -115,25 +121,42 @@ struct Connections: View {
                         }.disabled(client.ledger.live.isEmpty)
                     } label: {
                         Label(L10n.t("requests.disconnectMenu"), systemImage: "xmark.circle")
-                    }.menuStyle(.borderlessButton).fixedSize().disabled(client.busy)
-                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(
-                    .bottom, 13
-                )
-                .confirmationDialog(
-                    L10n.t("count.disconnectMatchingConfirm", pending.count), isPresented: $confirm,
-                    titleVisibility: .visible
-                ) {
-                    Button(L10n.t("count.disconnectMatchingButton", pending.count), role: .destructive) {
-                        disconnect(pending)
+                    }.menuStyle(.button).menuIndicator(.hidden).labelStyle(.iconOnly)
+                        .help(L10n.t("requests.disconnectMenu")).disabled(client.busy || client.ledger.live.isEmpty)
+                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12).lineLimit(1)
+                    .confirmationDialog(
+                        L10n.t("count.disconnectMatchingConfirm", pending.count), isPresented: $confirm,
+                        titleVisibility: .visible
+                    ) {
+                        Button(L10n.t("count.disconnectMatchingButton", pending.count), role: .destructive) {
+                            disconnect(pending)
+                        }
                     }
-                }
-                .confirmationDialog(
-                    L10n.t("count.disconnectAllConfirm", client.ledger.live.count), isPresented: $confirmAll,
-                    titleVisibility: .visible
-                ) {
-                    Button(L10n.t("requests.action.disconnectAllButton"), role: .destructive) {
-                        client.disconnectAllConnections()
+                    .confirmationDialog(
+                        L10n.t("count.disconnectAllConfirm", client.ledger.live.count), isPresented: $confirmAll,
+                        titleVisibility: .visible
+                    ) {
+                        Button(L10n.t("requests.action.disconnectAllButton"), role: .destructive) {
+                            client.disconnectAllConnections()
+                        }
                     }
+                if showFilters {
+                    HStack {
+                        ChoiceMenu(
+                            title: filter.network.isEmpty
+                                ? L10n.t("requests.filter.allProtocols") : filter.network.uppercased()
+                        ) {
+                            Picker(L10n.t("requests.filter.protocol"), selection: $filter.network) {
+                                Text(L10n.t("requests.filter.allProtocols")).tag("")
+                                Text("TCP").tag("tcp")
+                                Text("UDP").tag("udp")
+                            }.pickerStyle(.inline)
+                        }.fixedSize()
+                        TextField(L10n.t("requests.filter.process"), text: $filter.process).modifier(FieldSurface())
+                        TextField(L10n.t("requests.filter.policy"), text: $filter.policy).modifier(FieldSurface())
+                        Button(L10n.t("common.clear"), action: resetFilters)
+                            .disabled(filter == ConnectionFilter() && client.connectionQuery.isEmpty)
+                    }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.bottom, 12)
                 }
                 Hairline()
                 Table(rows, selection: $selected) {
@@ -184,16 +207,22 @@ struct Connections: View {
                         case .loading:
                             ProgressView()
                         case .search(let query):
-                            EmptyState(.noMatches, L10n.t("requests.empty.search", query))
+                            EmptyState(.noMatches, L10n.t("requests.empty.search", query)) {
+                                Button(L10n.t("header.search.clear")) { client.connectionQuery = "" }
+                            }
                         case .filtered:
-                            EmptyState(.noMatches, L10n.t("requests.empty.filtered"))
+                            EmptyState(.noMatches, L10n.t("requests.empty.filtered")) {
+                                Button(L10n.t("requests.reset"), action: resetFilters)
+                            }
                         case .waiting, .paused:
                             EmptyState(
                                 .feature(Page.connections.symbol), L10n.t("requests.empty.title"),
                                 note: state == .paused
                                     ? L10n.t("empty.paused") : L10n.t("requests.empty.description")
                             ) {
-                                if client.builtIn && state == .waiting {
+                                if state == .paused {
+                                    Button(L10n.t("common.resume")) { frozen = nil }
+                                } else if client.builtIn {
                                     Button(L10n.t("requests.empty.runLoopback")) { client.diagnose() }
                                         .disabled(client.probe != nil)
                                 }
@@ -203,7 +232,7 @@ struct Connections: View {
                 }
                 if let track = rows.first(where: { $0.id == selected }) {
                     Hairline()
-                    Inspector(client: client, track: track)
+                    Inspector(client: client, track: track) { selected = nil }
                 }
             }
         }
@@ -240,6 +269,7 @@ struct Connections: View {
 struct Inspector: View {
     let client: Client
     let track: Track
+    let close: () -> Void
     var body: some View {
         let c = track.connection
         VStack(alignment: .leading, spacing: 12) {
@@ -250,6 +280,9 @@ struct Inspector: View {
                 if !client.builtIn {
                     Button(L10n.t("requests.inspector.createRule")) { client.ruleTarget = c.host }
                 }
+                Button(L10n.t("requests.inspector.close"), systemImage: "xmark.circle.fill", action: close)
+                    .labelStyle(.iconOnly).buttonStyle(LightButtonStyle()).foregroundStyle(Ink.quiet)
+                    .help(L10n.t("requests.inspector.close"))
             }
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 9) {
                 GridRow {
@@ -370,9 +403,13 @@ struct RulesPage: View {
                                 }.disabled(client.busy)
                             }
                         } else if !query.isEmpty {
-                            EmptyState(.noMatches, L10n.t("empty.search", query))
+                            EmptyState(.noMatches, L10n.t("empty.search", query)) {
+                                Button(L10n.t("header.search.clear")) { client.filter = "" }
+                            }
                         } else if hits {
-                            EmptyState(.noMatches, L10n.t("rules.empty.noHits"))
+                            EmptyState(.noMatches, L10n.t("rules.empty.noHits")) {
+                                Button(L10n.t("requests.reset")) { hits = false }
+                            }
                         } else {
                             EmptyState(
                                 .feature(Page.rules.symbol), L10n.t("rules.empty.none"),

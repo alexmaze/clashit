@@ -87,9 +87,9 @@ enum TakeoverMode: String, CaseIterable {
         self.updater = updater
         stagingRoot = directory.appendingPathComponent("AppUpdates", isDirectory: true)
         let info = Bundle.main.infoDictionary ?? [:]
-        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.8.1"
+        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.9.0"
         currentVersionString = short
-        buildNumber = (info["CFBundleVersion"] as? String) ?? "18"
+        buildNumber = (info["CFBundleVersion"] as? String) ?? "19"
         currentVersion = AppVersion(short)
         let bundledRepo = (info["ClashitReleaseRepository"] as? String) ?? ""
         repository = AppUpdater.validatedRepository(bundledRepo) ?? AppUpdater.defaultRepository

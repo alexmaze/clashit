@@ -25,16 +25,20 @@ struct MenuContent: View {
             HStack(spacing: 4) {
                 CoreStatus(client: client)
                 Spacer(minLength: 0)
-                RoutePicker(client: client).fixedSize()
-                KernelButton(client: client)
+                if client.running { RoutePicker(client: client).fixedSize() }
+                KernelButton(client: client, compact: client.running)
             }.frame(height: 32)
-            HStack {
-                ProxySwitch(client: client)
-                Spacer()
-                TunnelSwitch(client: client)
-            }.frame(height: 26)
-            Destination(client: client, compact: true).frame(height: 28)
-            Hairline()
+            VStack(spacing: 7) {
+                HStack {
+                    ProxySwitch(client: client)
+                    Spacer()
+                    TunnelSwitch(client: client)
+                }.frame(height: 26)
+                Hairline()
+                Destination(client: client, compact: true).frame(height: 28)
+            }.padding(.horizontal, 12).padding(.vertical, 8)
+                .controlSurface(radius: 12)
+                .padding(.horizontal, -6)
             if liveUpdates {
                 MenuTraffic(client: client) { show(.logs) }
             } else {
@@ -99,7 +103,7 @@ struct MenuContent: View {
         }
         .font(InterfaceFont.toolbar)
         .foregroundStyle(Ink.sub)
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .menuStyle(.button).buttonStyle(LightButtonStyle()).menuIndicator(.hidden)
     }
 
     private func menuLabel(_ title: String, symbol: String) -> some View {
@@ -112,13 +116,13 @@ struct MenuContent: View {
 
     private var footer: some View {
         HStack {
-            Button(L10n.t("menubar.openMainWindow")) { show(.home) }
+            Button(L10n.t("menubar.openMainWindow"), systemImage: "macwindow") { show(client.page) }
             Spacer()
             Button {
                 showSettings()
             } label: {
                 Image(systemName: "gearshape").contentShape(Rectangle())
-            }.help(L10n.t("common.settingsShortcutHelp")).accessibilityLabel(L10n.t("common.openSettings"))
+            }.help(L10n.t("common.openSettings")).accessibilityLabel(L10n.t("common.openSettings"))
             Button {
                 NSApp.terminate(nil)
             } label: {
@@ -148,8 +152,7 @@ private struct MenuTraffic: View {
                 Text("↓ " + rate(points.last?.down ?? 0)).foregroundStyle(Ink.down)
                 Text("↑ " + rate(points.last?.up ?? 0)).foregroundStyle(Ink.up)
                 Spacer(minLength: 0)
-                Text(client.network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
-                    .foregroundStyle(Ink.quiet)
+                TrafficSource(client: client)
             }.font(.callout.monospacedDigit()).frame(height: 16)
             Group {
                 if let error = client.message ?? client.inlineIssue?.text {
@@ -158,10 +161,10 @@ private struct MenuTraffic: View {
                             showLogs()
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "exclamationmark.triangle")
+                                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
                                 Text(error).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: "chevron.right")
-                            }.foregroundStyle(.orange).contentShape(Rectangle())
+                            }.foregroundStyle(Ink.label).contentShape(Rectangle())
                         }.buttonStyle(.plain).help(error)
                         Button {
                             if client.message != nil { client.message = nil } else { client.inlineIssue = nil }
@@ -172,7 +175,11 @@ private struct MenuTraffic: View {
                             .accessibilityLabel(L10n.t("menubar.dismissErrorAccessibility"))
                     }
                 } else {
-                    Scope(points: points, seconds: 60, compact: true)
+                    if points.isEmpty {
+                        Text(L10n.t("overview.waiting")).font(.callout).foregroundStyle(Ink.quiet)
+                    } else {
+                        Scope(points: points, seconds: 60, compact: true)
+                    }
                 }
             }.frame(height: 48)
         }

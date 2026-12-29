@@ -3,22 +3,32 @@ import ClashL10n
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct Subscription: View {
-    let client: Client
-    @Environment(\.dismiss) private var dismiss
-    @LocalState private var input = ""
+struct SubscriptionField: View {
+    @Binding var input: String
     @LocalState private var reveal = false
-    var url: URL? { URL(string: input.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    @FocusState private var focused: Bool
+
+    static func parse(_ input: String) -> URL? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.contains(where: \.isNewline), let url = URL(string: text),
+            url.scheme?.lowercased() == "https", url.host?.isEmpty == false
+        else { return nil }
+        return url
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label(L10n.t("subscription.title"), systemImage: "link").font(InterfaceFont.sheetTitle)
-            HStack(spacing: 8) {
-                if reveal {
-                    TextField("https://…", text: $input).modifier(FieldSurface())
-                } else {
-                    SecureField("https://…", text: $input).modifier(FieldSurface())
-                }
+        let invalid = !input.isEmpty && Self.parse(input) == nil
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill").font(.callout).foregroundStyle(Ink.quiet)
+                Group {
+                    if reveal {
+                        TextField("https://…", text: $input)
+                    } else {
+                        SecureField("https://…", text: $input)
+                    }
+                }.textFieldStyle(.plain).focused($focused)
+                    .accessibilityLabel(L10n.t("profiles.editURLSheet.title"))
                 Button {
                     reveal.toggle()
                 } label: {
@@ -26,9 +36,33 @@ struct Subscription: View {
                 }.buttonStyle(LightButtonStyle())
                     .help(reveal ? L10n.t("subscription.hideURL") : L10n.t("subscription.showURL"))
                     .accessibilityLabel(reveal ? L10n.t("subscription.hideURL") : L10n.t("subscription.showURL"))
+            }.padding(.leading, 10).padding(.trailing, 4).frame(height: 36)
+                .background(Ink.tone, in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(invalid ? Color.orange : focused ? Ink.active : Ink.line, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
+            if invalid {
+                Label(L10n.t("error.profile.httpsRequired"), systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(Ink.sub)
             }
+        }.onAppear { focused = true }.onChange(of: reveal) { focused = true }
+    }
+}
+
+struct Subscription: View {
+    let client: Client
+    @Environment(\.dismiss) private var dismiss
+    @LocalState private var input = ""
+    var url: URL? { SubscriptionField.parse(input) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(L10n.t("subscription.title"), systemImage: "link").font(InterfaceFont.sheetTitle)
+            SubscriptionField(input: $input)
             Text(L10n.t("subscription.note"))
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundStyle(Ink.sub).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button(L10n.t("common.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
@@ -38,7 +72,7 @@ struct Subscription: View {
                         client.subscribe(url)
                     }
                 }.keyboardShortcut(.defaultAction).disabled(
-                    url?.scheme?.lowercased() != "https" || url?.host == nil)
+                    url == nil || client.busy)
             }
         }.padding(24).frame(width: 445)
     }
@@ -55,7 +89,7 @@ enum NodeLayout: String, CaseIterable {
 struct NodeLayoutPicker: View {
     @Binding var layout: NodeLayout
     var body: some View {
-        HStack(spacing: 1) {
+        ToolbarSegments {
             ForEach(NodeLayout.allCases, id: \.self) { item in
                 Button {
                     layout = item
@@ -112,7 +146,7 @@ struct NodeRow: View, Equatable {
         let name = item.name
         let layout = item.layout
         let selected = item.selected
-        HStack(spacing: 6) {
+        ZStack(alignment: layout == .list ? .trailing : .bottomTrailing) {
             Button {
                 client.select(item.group, name)
             } label: {
@@ -124,13 +158,18 @@ struct NodeRow: View, Equatable {
                     HStack(spacing: 8) {
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                             .foregroundStyle(selected ? Ink.active : Ink.quiet)
-                        Text(name).lineLimit(1).truncationMode(.middle)
+                        Text(name).fontWeight(selected ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 6) {
                         Text(item.type).lineLimit(1)
-                        if item.udp { Text("UDP").foregroundStyle(Ink.quiet) }
+                        if item.udp {
+                            Text("UDP").font(.system(size: 9, weight: .medium)).foregroundStyle(Ink.sub)
+                                .padding(.horizontal, 4).frame(height: 14)
+                                .background(Ink.tone, in: RoundedRectangle(cornerRadius: 4))
+                        }
                     }.font(.caption).foregroundStyle(Ink.sub)
-                        .frame(width: layout == .list ? 150 : nil, alignment: .leading)
+                        .frame(width: layout == .list ? 125 : nil, alignment: .leading)
+                        .padding(.trailing, layout == .list ? 105 : 80)
                         .padding(.leading, layout == .list ? 0 : 22)
                 }.frame(maxWidth: .infinity, minHeight: layout == .list ? 34 : 48)
                     .contentShape(Rectangle()).help(name)
@@ -168,11 +207,29 @@ struct NodeRow: View, Equatable {
                 } else {
                     Color.clear.frame(height: 1)
                 }
-            }.lineLimit(1).frame(width: layout == .list ? 116 : 83, alignment: .trailing)
+            }.lineLimit(1).frame(width: layout == .list ? 105 : 83, alignment: .trailing)
+                .offset(y: layout == .list ? 0 : 2)
         }.padding(.horizontal, 10).padding(.vertical, layout == .list ? 1 : 8)
-            .softSelection(
-                selected, hovered: hover, radius: 8, idle: layout == .grid ? Ink.tone.opacity(0.62) : .clear
-            )
+            .background {
+                if layout == .grid {
+                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    shape.fill(Ink.raised)
+                        .overlay {
+                            shape.fill(
+                                selected
+                                    ? Ink.downloadStroke.opacity(0.11)
+                                    : hover && item.selectable ? Ink.tone : Color.clear)
+                        }
+                        .overlay {
+                            shape.strokeBorder(
+                                selected ? Ink.downloadStroke.opacity(0.82) : Ink.line,
+                                lineWidth: selected ? 1.2 : 0.65)
+                        }
+                        .shadow(color: .black.opacity(0.08), radius: 1, y: 1)
+                } else {
+                    Color.clear.softSelection(selected, hovered: hover && item.selectable, radius: 8)
+                }
+            }
             .onHover { hover = $0 }
             .contextMenu {
                 if !item.isGroup && !client.builtIn,
@@ -198,6 +255,7 @@ struct Logs: View {
     private var query: String { client.filter }
     @LocalState private var level: LogEntry.Level?
     @LocalState private var frozen: [LogEntry]?
+    @LocalState private var confirmClear = false
     var body: some View {
         let rows = (frozen ?? (liveUpdates ? client.logs : [])).reversed().filter {
             (level == nil || level == $0.kind)
@@ -205,12 +263,12 @@ struct Logs: View {
         }
         VStack(spacing: 0) {
             HStack {
-                Picker(L10n.t("logs.filter.level"), selection: $level) {
-                    Text(L10n.t("common.all")).tag(LogEntry.Level?.none)
-                    ForEach(LogEntry.Level.allCases, id: \.self) { item in
-                        Text(item.title).tag(LogEntry.Level?.some(item))
-                    }
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 310)
+                TextSegments(
+                    label: L10n.t("logs.filter.level"), selection: $level,
+                    options: [nil] + LogEntry.Level.allCases.map(Optional.some)
+                ) {
+                    $0?.title ?? L10n.t("common.all")
+                }
                 if client.running {
                     Picker(
                         L10n.t("logs.coreLevel.label"),
@@ -226,17 +284,33 @@ struct Logs: View {
                 }
                 Spacer()
                 Text(L10n.t("count.logs", rows.count)).foregroundStyle(.secondary)
-                Button(frozen == nil ? L10n.t("common.pause") : L10n.t("common.resume")) {
-                    frozen = frozen == nil ? client.logs : nil
-                }
-                Button(L10n.t("common.exportEllipsis")) { export(rows) }.disabled(rows.isEmpty)
                 Button {
-                    frozen = nil
-                    client.logs = []
+                    frozen = frozen == nil ? client.logs : nil
                 } label: {
-                    Image(systemName: "trash")
-                }.help(L10n.t("logs.clearHelp")).accessibilityLabel(L10n.t("logs.clearHelp"))
-            }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
+                    Label(
+                        frozen == nil ? L10n.t("common.pause") : L10n.t("common.resume"),
+                        systemImage: frozen == nil ? "pause.fill" : "play.fill")
+                }.buttonStyle(LightButtonStyle(selected: frozen != nil)).fixedSize()
+                Menu {
+                    Button(L10n.t("common.exportEllipsis"), systemImage: "square.and.arrow.up") { export(rows) }
+                        .disabled(rows.isEmpty)
+                    Divider()
+                    Button(L10n.t("logs.clearHelp"), systemImage: "trash", role: .destructive) {
+                        confirmClear = true
+                    }
+                    .disabled(client.logs.isEmpty && frozen == nil)
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 15))
+                }.menuStyle(.button).menuIndicator(.hidden).accessibilityLabel(L10n.t("profiles.menu.more"))
+                    .confirmationDialog(
+                        L10n.t("logs.clearConfirm"), isPresented: $confirmClear, titleVisibility: .visible
+                    ) {
+                        Button(L10n.t("logs.clearHelp"), role: .destructive) {
+                            frozen = nil
+                            client.logs = []
+                        }
+                    }
+            }.lineLimit(1).buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
             Hairline()
             List(rows) { entry in
                 HStack(alignment: .top, spacing: 10) {
@@ -251,13 +325,20 @@ struct Logs: View {
             }.alternatingRowBackgrounds(.disabled).scrollContentBackground(.hidden).overlay {
                 if rows.isEmpty {
                     if !query.isEmpty {
-                        EmptyState(.noMatches, L10n.t("empty.search", query))
+                        EmptyState(.noMatches, L10n.t("empty.search", query)) {
+                            Button(L10n.t("header.search.clear")) { client.filter = "" }
+                        }
                     } else if level != nil {
-                        EmptyState(.noMatches, L10n.t("logs.empty.filtered"))
+                        EmptyState(.noMatches, L10n.t("logs.empty.filtered")) {
+                            Button(L10n.t("requests.reset")) { level = nil }
+                        }
                     } else {
                         EmptyState(
                             .feature(Page.logs.symbol), L10n.t("logs.empty"),
-                            note: frozen == nil ? L10n.t("logs.empty.note") : L10n.t("empty.paused"))
+                            note: frozen == nil ? L10n.t("logs.empty.note") : L10n.t("empty.paused")
+                        ) {
+                            if frozen != nil { Button(L10n.t("common.resume")) { frozen = nil } }
+                        }
                     }
                 }
             }

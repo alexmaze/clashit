@@ -42,8 +42,8 @@ Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://g
 - **Per-profile routing** — Keep a complete configuration or combine its nodes with a shared, editable template. The balanced preset provides ten groups, offline rules and optional community updates. [Template and rollback guide (Chinese)](docs/Rule-Templates.md)
 - **Encrypted Profile Vault & Safe Review** — Profiles, overrides, authorizations, and verification records are encrypted at rest with **AES-GCM** (`library.sealed`) using a key in your macOS Login Keychain. Changes to effective subscription settings (HTTPS only, ≤ 8 MB) are staged for review; local DNS listeners require explicit consent with wildcard binds narrowed to loopback; changes activate transactionally with automatic rollback.
 - **Deep Observability & Built-in Diagnostics** — Multi-filter Request Viewer (live + 500 recent connections, batch close, sanitized CSV export), 30-day hourly traffic history (`traffic.sqlite3`) by process, policy, and domain, concurrent latency benchmarks, single-node DNS/connection checks, Exit Proof verification, and a zero-internet 1.2 MB **Loopback Self-Test**.
-- **Geo Databases** — Press `⌘9` to manage GeoIP, GeoSite and ASN files for active or pending profiles. Download, verify offline, import or move files to the Trash without switching profiles.
-- **Seamless macOS Integration** — Launch at Login, optional auto-start restoring your last takeover mode, Hide Dock icon when windows are closed, customizable System Proxy bypass list, sleep/wake and network-change awareness, and full keyboard navigation (`⌘K` Command Palette).
+- **Geo Databases** — Open **Geo Databases** in the sidebar to manage GeoIP, GeoSite and ASN files for active or pending profiles. Download, verify offline, import or move files to the Trash without switching profiles.
+- **Seamless macOS Integration** — Launch at Login, optional auto-start restoring your last takeover mode, Hide Dock icon when windows are closed, customizable System Proxy bypass list, and sleep/wake and network-change awareness.
 
 ## Gallery
 
@@ -89,32 +89,21 @@ Clashit is a lightweight, security-conscious macOS client for [Mihomo](https://g
 ## Quick Start
 
 1. **Try the built-in Loopback Self-Test (no subscription needed)** — On the Overview page, click **Loopback Test** (`回环实测`). Clashit launches its bundled Mihomo core offline, transfers ~1.2 MB bidirectionally over HTTP `CONNECT` between two loopback endpoints with byte-for-byte verification, and leaves the core running so you can inspect the traffic in **Requests** and **Diagnostics**—without touching external networks or System Proxy.
-2. **Import a profile** — Drag and drop a trusted UTF-8 YAML file onto the window (`⌘O`), or open **Profiles** to add an HTTPS subscription.
-3. **Review & activate** — Inspect the parsed summary, effective fields, and any local DNS consent prompts in **Profiles → Review**, then activate and press `⌘R` to start the core.
+2. **Import a profile** — Drag a trusted UTF-8 YAML file onto the window, or open **Profiles** and choose **Import File** or **Add Subscription**.
+3. **Review & activate** — Inspect the parsed summary, effective fields, and any local DNS consent prompts in **Profiles → Review**, then activate the profile and click **Start** in the upper-right corner.
 4. **Route traffic** — Configure apps manually with the mixed HTTP/SOCKS5 port (`127.0.0.1:7890`, falling back to `17890` if occupied), enable **System Proxy**, or turn on **TUN Smart Takeover**.
 5. **Identify processes (optional)** — **Settings → Network & Core → Requests → Always identify processes** is off by default. Mihomo normally looks up processes only when routing rules require it. Turning this on checks each new connection and adds CPU overhead. Existing connections keep their original labels. An explicit `find-process-mode` in the profile takes precedence.
+
+Clashit stays in the menu bar when you close the main window. Quitting the app restores the system proxy settings.
 
 ### Enabling TUN Smart Takeover
 
 Using normal HTTP/SOCKS5 proxy or System Proxy does **not** require the TUN helper. To enable TUN:
 
 1. Ensure `Clashit.app` is installed in `/Applications`.
-2. Open **Settings → TUN Smart Takeover** (`⌘,`) and click **Register Helper Service**.
+2. Open **Settings → TUN Smart Takeover** and click **Register Helper Service**.
 3. Allow **Clashit / ClashitTunnel** under **System Settings → General → Login Items & Extensions**.
 4. Return to Clashit—once status shows **Authorized**, toggle **TUN** from the Overview page or Menu Bar.
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `⌘K` | Open Command Palette (pages, proxy nodes, outbound mode, copy shell proxy command) |
-| `⌘1` – `⌘9` | Switch sidebar pages in order |
-| `⌘F` | Focus search in Requests, Proxies, Rules, or Logs (`Esc` to clear / unfocus) |
-| `⌃⌘S` | Collapse or expand the sidebar |
-| `⌘O` | Import a local YAML profile |
-| `⌘R` | Start or stop the Mihomo core |
-| `⌘,` | Open Settings |
-| `⌘Q` | Restore System Proxy and quit (closing the main window keeps Clashit in the menu bar) |
 
 ## Security & Privacy Boundaries
 

@@ -21,7 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .usage: L10n.t("page.traffic")
         case .nodes: L10n.t("page.proxies")
         case .rules: L10n.t("page.rules")
-        case .profiles: L10n.t("page.profiles")
+        case .profiles: L10n.t("profiles.libraryTitle")
         case .tools: L10n.t("page.diagnostics")
         case .logs: L10n.t("page.logs")
         case .geo: L10n.t("page.geo")
@@ -34,10 +34,30 @@ enum Page: String, CaseIterable, Identifiable {
         case .usage: "chart.bar"
         case .nodes: "point.3.connected.trianglepath.dotted"
         case .rules: "arrow.triangle.branch"
-        case .profiles: "doc.text"
+        case .profiles: "folder"
         case .tools: "magnifyingglass"
         case .logs: "terminal"
         case .geo: "globe.asia.australia"
+        }
+    }
+}
+
+enum NavigationSection: CaseIterable {
+    case monitor, proxy, tools
+
+    var title: String {
+        switch self {
+        case .monitor: L10n.t("sidebar.group.monitor")
+        case .proxy: L10n.t("sidebar.group.proxy")
+        case .tools: L10n.t("sidebar.group.tools")
+        }
+    }
+
+    var pages: [Page] {
+        switch self {
+        case .monitor: [.home, .connections, .usage]
+        case .proxy: [.nodes, .rules, .profiles]
+        case .tools: [.tools, .logs, .geo]
         }
     }
 }
@@ -221,9 +241,27 @@ struct LogEntry: Identifiable {
         }
     }
     var geoRevision: UUID?
-    var page: Page = .home
-    var compactSidebar = UserDefaults.standard.bool(forKey: "compactSidebar") {
-        didSet { UserDefaults.standard.set(compactSidebar, forKey: "compactSidebar") }
+    var page: Page = .home {
+        didSet {
+            guard page != oldValue, !movingThroughHistory else { return }
+            previousPages.append(oldValue)
+            if previousPages.count > 64 { previousPages.removeFirst() }
+            nextPages.removeAll()
+        }
+    }
+    private var movingThroughHistory = false
+    private(set) var previousPages: [Page] = []
+    private(set) var nextPages: [Page] = []
+
+    func navigate(back: Bool) {
+        guard let destination = back ? previousPages.popLast() : nextPages.popLast() else { return }
+        if back { nextPages.append(page) } else { previousPages.append(page) }
+        movingThroughHistory = true
+        page = destination
+        movingThroughHistory = false
+    }
+    var compactSidebar: Bool {
+        didSet { processDefaults.set(compactSidebar, forKey: "compactSidebar") }
     }
     var appearance = Appearance(persisted: UserDefaults.standard.string(forKey: "appearance") ?? "") ?? .system {
         didSet {
@@ -356,7 +394,6 @@ struct LogEntry: Identifiable {
     var previewLoading = false
     var testing = Set<String>()
     var showSubscription = false
-    var palette = false
     var ruleTarget: String?
     var composer: Profile?
     var connectionQuery = ""
@@ -376,6 +413,7 @@ struct LogEntry: Identifiable {
         self.directory = directory
         self.updater = updater
         self.processDefaults = processDefaults
+        compactSidebar = processDefaults.bool(forKey: "compactSidebar")
         alwaysFindProcess = processDefaults.bool(forKey: "alwaysFindProcess")
         appUpdate = AppUpdateState(directory: directory)
         kernel = KernelManager(

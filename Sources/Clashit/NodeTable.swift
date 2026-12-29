@@ -134,7 +134,7 @@ private struct NodeScrollView: NSViewRepresentable {
                     }
                 }
             }.padding(.horizontal, 20)
-                .foregroundStyle(Ink.label).tint(Ink.active)
+                .font(InterfaceFont.body).foregroundStyle(Ink.label).tint(Ink.active)
         }
     }
 }

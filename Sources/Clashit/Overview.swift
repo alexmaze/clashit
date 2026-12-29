@@ -8,13 +8,21 @@ struct Overview: View {
 
     var body: some View {
         GeometryReader { bounds in
-            let plotHeight = min(470, max(108, bounds.size.height - 418))
+            let showRouting = client.running || client.proxyEnabled || client.tunnel.active
+            let headerHeight: CGFloat = client.running ? 72 : (showRouting ? 50 : 0)
+            // Reserve space for three active apps while running so traffic does not resize the plot.
+            let bottomRows: CGFloat = client.running ? 3 : 2
+            let plotHeight = min(540, max(108, bounds.size.height - headerHeight - 192 - 43 * bottomRows))
             ScrollView {
                 VStack(spacing: 0) {
-                    Destination(client: client).frame(height: 86)
-                    Hairline().padding(.bottom, 26)
+                    if showRouting {
+                        Destination(client: client).frame(height: headerHeight)
+                        Hairline()
+                    }
                     TrafficPanel(client: client, plotHeight: plotHeight)
-                    ActivityPanel(client: client).padding(.top, 20)
+                        .padding(.top, showRouting ? 22 : 28)
+                    Hairline().padding(.top, 18)
+                    ActivityPanel(client: client)
                 }.padding(.horizontal, edge).padding(.bottom, 14)
             }.scrollBounceBehavior(.basedOnSize)
         }
@@ -29,32 +37,41 @@ struct Destination: View {
     var latency: Int? { client.delays[outlet.destination] }
 
     var body: some View {
-        HStack(spacing: 12) {
-            if !compact {
-                ProxySwitch(client: client).fixedSize().padding(.trailing, 12)
-                TunnelSwitch(client: client).fixedSize()
-                Spacer(minLength: 0)
-            }
-            let uncertain = !client.unconfirmedGroups.isDisjoint(with: outlet.route)
-            Text(
-                uncertain
-                    ? L10n.t("overview.lastKnown")
-                    : (client.running ? L10n.t("overview.defaultOutlet") : L10n.t("page.profiles"))
-            )
-            .foregroundStyle(Ink.sub).fixedSize()
+        let uncertain = !client.unconfirmedGroups.isDisjoint(with: outlet.route)
+        let caption =
+            uncertain
+            ? L10n.t("overview.lastKnown")
+            : client.running ? L10n.t("overview.defaultOutlet") : L10n.t("page.profiles")
+        HStack(spacing: compact ? 8 : 12) {
             if compact {
+                Text(caption).foregroundStyle(Ink.sub).fixedSize()
                 Spacer(minLength: 0)
                 Text(title).lineLimit(1).truncationMode(.middle).help(title)
-            } else {
-                outletMenu
+            } else if client.running {
+                outletMenu(caption: caption, uncertain: uncertain)
             }
-            if !uncertain { latencyButton.font(.system(size: 12)).foregroundStyle(Ink.sub).fixedSize() }
-        }.font(.system(size: 13))
+            if !uncertain && (client.running || compact) {
+                latencyButton.font(.callout.monospacedDigit()).foregroundStyle(Ink.sub).fixedSize()
+                    .background {
+                        if !compact && latency != nil && outlet.destination != "DIRECT" {
+                            Capsule().fill(Ink.tone)
+                        }
+                    }
+            }
+            if !compact {
+                if client.running { Spacer(minLength: 0) }
+                if client.running || client.proxyEnabled {
+                    ProxySwitch(client: client).fixedSize().padding(.trailing, 8)
+                }
+                if client.running || client.tunnel.active { TunnelSwitch(client: client).fixedSize() }
+                if !client.running { Spacer(minLength: 0) }
+            }
+        }.font(InterfaceFont.body)
     }
 
-    private var outletMenu: some View {
-        ChoiceMenu(title: title) {
-            if client.running, let group = outlet.group, let item = client.proxies[group] {
+    private func outletMenu(caption: String, uncertain: Bool) -> some View {
+        Menu {
+            if let group = outlet.group, let item = client.proxies[group] {
                 Section(group) {
                     ForEach(item.all ?? [], id: \.self) { node in
                         Button {
@@ -70,35 +87,31 @@ struct Destination: View {
                 }
                 Divider()
             }
-            if !client.profiles.isEmpty {
-                Section(L10n.t("page.profiles")) {
-                    ForEach(client.profiles) { profile in
-                        Button {
-                            client.activate(profile)
-                        } label: {
-                            if profile.id == client.active.id {
-                                Label(profile.displayName, systemImage: "checkmark")
-                            } else {
-                                Text(profile.displayName)
-                            }
-                        }
+            Button(L10n.t("menubar.manageProxies")) { client.page = .nodes }
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: Page.nodes.symbol).font(.system(size: 18))
+                    .foregroundStyle(Ink.active).frame(width: 24)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(caption).font(.callout).foregroundStyle(uncertain ? Color.orange : Ink.sub)
+                    HStack(spacing: 7) {
+                        Text(title).font(.system(size: 15, weight: .semibold))
+                            .lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Ink.quiet)
                     }
                 }
+                .frame(maxWidth: 210, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
             }
-            if client.running { Button(L10n.t("menubar.manageProxies")) { client.page = .nodes } }
-            Button(L10n.t("menubar.manageProfiles")) { client.page = .profiles }
-            Button(L10n.t("addMenu.subscription")) { client.showSubscription = true }
-            Button(L10n.t("addMenu.importYAML")) { client.chooseFile() }
+            .padding(4)
         }
-        .frame(maxWidth: 185)
-        .fixedSize(horizontal: true, vertical: false)
-        .disabled(client.busy).help(
-            client.running
-                ? L10n.t("overview.defaultOutletHelp", outlet.route.joined(separator: " → "))
-                : L10n.t("overview.switchOrImportHelp")
-        )
-        .accessibilityLabel(title)
-
+        .menuStyle(.button).buttonStyle(LightButtonStyle()).menuIndicator(.hidden)
+        .padding(.leading, -8)
+        .disabled(client.busy)
+        .help(L10n.t("overview.defaultOutletHelp", outlet.route.joined(separator: " → ")))
+        .accessibilityLabel(caption)
+        .accessibilityValue(title)
     }
 
     @ViewBuilder private var latencyButton: some View {
@@ -107,7 +120,8 @@ struct Destination: View {
                 client.test(outlet.destination)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "cellularbars").foregroundStyle(Ink.green)
+                    Image(systemName: "cellularbars").foregroundStyle(
+                        latency.map { $0 < 300 ? Ink.green : Color.orange } ?? Ink.sub)
                     if client.testing.contains(outlet.destination) {
                         Text(L10n.t("overview.testing"))
                     } else if let latency {
@@ -118,12 +132,18 @@ struct Destination: View {
                         Text(L10n.t("overview.testLatency"))
                     }
                 }
-            }.buttonStyle(LightButtonStyle()).disabled(outlet.destination.hasPrefix("REJECT"))
+            }.buttonStyle(LightButtonStyle()).disabled(
+                outlet.destination.hasPrefix("REJECT") || client.testing.contains(outlet.destination)
+            )
+            .help(L10n.t("overview.testLatency"))
         } else if !client.running {
             Button {
                 client.copy("127.0.0.1:\(client.port)")
             } label: {
-                Text("127.0.0.1:\(String(client.port))").monospacedDigit()
+                HStack(spacing: 4) {
+                    Text("127.0.0.1:\(String(client.port))").monospacedDigit()
+                    Image(systemName: client.notice == L10n.t("common.copied") ? "checkmark" : "doc.on.doc")
+                }
             }.buttonStyle(LightButtonStyle()).help(L10n.t("overview.copyProxyAddressHelp"))
         }
     }
@@ -135,8 +155,8 @@ private struct TrafficPanel: View {
     var body: some View {
         let network = client.network
         let reading = network.selected.points.last
-        VStack(spacing: 14) {
-            HStack(alignment: .top, spacing: 16) {
+        VStack(spacing: 20) {
+            HStack(alignment: .top, spacing: 12) {
                 speed(L10n.t("overview.download"), true, reading?.down)
                 speed(L10n.t("overview.upload"), false, reading?.up)
                 Button {
@@ -144,14 +164,16 @@ private struct TrafficPanel: View {
                     client.includeRecent = false
                     client.page = .connections
                 } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(L10n.t("overview.activeConnections")).font(.system(size: 12)).foregroundStyle(Ink.sub)
-                        Text(String(client.ledger.live.count)).font(.system(size: 23, weight: .regular))
-                            .monospacedDigit()
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 5) {
+                            Text(L10n.t("overview.activeConnections"))
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.font(InterfaceFont.body).foregroundStyle(Ink.sub).lineLimit(1).frame(height: 18)
+                        Text(String(client.ledger.live.count)).font(InterfaceFont.metric)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }.buttonStyle(.plain)
-                VStack(alignment: .trailing, spacing: 9) {
-                    HStack(spacing: 3) {
+                }.buttonStyle(LightButtonStyle()).disabled(!client.running)
+                VStack(alignment: .trailing, spacing: 7) {
+                    ToolbarSegments {
                         ForEach([1, 5, 10], id: \.self) { minutes in
                             let active = network.seconds == minutes * 60
                             Button {
@@ -165,36 +187,35 @@ private struct TrafficPanel: View {
                                 active ? .isSelected : [])
                         }
                     }
-                    Menu {
-                        Button(L10n.t("menubar.localNetwork")) { network.showCore = false }
-                        Button(L10n.t("menubar.proxyTraffic")) { network.showCore = true }.disabled(!client.running)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
-                            Image(systemName: "chevron.down").font(.system(size: 9))
-                                .accessibilityHidden(true)
-                        }.foregroundStyle(Ink.quiet).font(.system(size: 11))
-                    }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    TrafficSource(client: client).padding(.trailing, 4)
                 }
                 .fixedSize()
             }
             Scope(points: network.selected.points, seconds: network.seconds).frame(height: plotHeight)
+                .overlay {
+                    if reading == nil {
+                        Text(L10n.t("overview.waiting")).font(.callout).foregroundStyle(Ink.sub)
+                            .padding(.horizontal, 14).padding(.vertical, 7).controlSurface(radius: 14)
+                    }
+                }
         }
     }
     func speed(_ name: String, _ down: Bool, _ speed: Double?) -> some View {
         let (n, u) = amount(speed ?? 0)
         let total = down ? client.network.selected.download : client.network.selected.upload
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
-                Image(systemName: down ? "arrow.down" : "arrow.up").foregroundStyle(
-                    down ? Ink.down : Ink.up)
+                Image(systemName: down ? "arrow.down" : "arrow.up")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(down ? Ink.down : Ink.up)
+                    .frame(width: 18, height: 18)
+                    .background((down ? Ink.downloadStroke : Ink.uploadStroke).opacity(0.16), in: Circle())
                 Text(name).foregroundStyle(down ? Ink.down : Ink.up)
-            }.font(.system(size: 12))
+            }.font(InterfaceFont.body.weight(.medium))
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(speed == nil ? "—" : n).font(.system(size: 23, weight: .regular)).tracking(-0.65)
-                    .monospacedDigit()
+                Text(speed == nil ? "—" : n).font(InterfaceFont.metric).tracking(-0.45)
                 if speed != nil {
-                    Text(u + "/s").font(.system(size: 12)).foregroundStyle(Ink.quiet)
+                    Text(u + "/s").font(InterfaceFont.body).foregroundStyle(Ink.quiet)
                 }
             }.lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -289,7 +310,7 @@ private struct ActivityPanel: View {
                     Text("127.0.0.1:\(String(client.port))")
                     Image(systemName: "doc.on.doc").font(.callout)
                 }
-            }.buttonStyle(.plain).help(L10n.t("overview.copyAddressHelp"))
+            }.buttonStyle(LightButtonStyle()).help(L10n.t("overview.copyAddressHelp"))
         }
     }
     @ViewBuilder private var environment: some View {
@@ -297,17 +318,17 @@ private struct ActivityPanel: View {
         row("network", L10n.t("menubar.localNetwork")) {
             HStack(spacing: 16) {
                 Text(adapter.name)
-                Button(adapter.ip.isEmpty ? L10n.t("common.disconnected") : adapter.ip) { client.copy(adapter.ip) }
-                    .buttonStyle(.plain).disabled(adapter.ip.isEmpty)
+                Button {
+                    client.copy(adapter.ip)
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(adapter.ip.isEmpty ? L10n.t("common.disconnected") : adapter.ip)
+                        if !adapter.ip.isEmpty { Image(systemName: "doc.on.doc").font(.callout) }
+                    }
+                }.buttonStyle(LightButtonStyle()).disabled(adapter.ip.isEmpty).help(L10n.t("common.copy"))
             }
         }
         addressLine
-        row("doc.text", L10n.t("page.profiles")) {
-            HStack(spacing: 16) {
-                Button(client.active.displayName) { client.page = .profiles }.buttonStyle(.plain)
-                AddMenu(client: client).controlSize(.small).menuStyle(.borderlessButton)
-            }
-        }
     }
 }
 
@@ -319,10 +340,10 @@ private struct AppLine: View {
     var body: some View {
         HStack(spacing: 10) {
             if let image {
-                Image(nsImage: image).resizable().frame(width: 20, height: 20)
+                Image(nsImage: image).resizable().frame(width: 24, height: 24)
             } else {
-                Image(systemName: "app").font(.title3).foregroundStyle(Ink.quiet).frame(
-                    width: 20, height: 20)
+                Image(systemName: "app.dashed").font(.system(size: 18)).foregroundStyle(Ink.quiet)
+                    .frame(width: 24, height: 24)
             }
             Text(TrafficLabel.localized(activity.id)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,12 +364,13 @@ private struct AppLine: View {
                         x: size.width - step * CGFloat(i), y: 2 + (size.height - 4) * (1 - sample / top))
                     if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
                 }
-                context.stroke(path, with: .color(target == "DIRECT" ? Ink.up : Ink.down), lineWidth: 1.3)
+                context.stroke(
+                    path, with: .color(target == "DIRECT" ? Ink.uploadStroke : Ink.downloadStroke), lineWidth: 1.3)
             }.frame(width: 96, height: 24).padding(.leading, 10).accessibilityHidden(true)
         }
-        .frame(height: 43).contentShape(Rectangle())
+        .padding(.horizontal, 8).frame(height: 43).contentShape(Rectangle())
         .background(hovered ? Ink.tone : .clear, in: RoundedRectangle(cornerRadius: 7))
-        .onHover { hovered = $0 }
+        .padding(.horizontal, -8).onHover { hovered = $0 }
         .onChange(of: activity.path, initial: true) {
             image = nil
             if let path = activity.path, path == Bundle.main.executablePath {
@@ -360,5 +382,28 @@ private struct AppLine: View {
                 }
             }
         }
+    }
+}
+
+struct TrafficSource: View {
+    let client: Client
+    var body: some View {
+        let network = client.network
+        Menu {
+            Picker(
+                L10n.t("overview.source"),
+                selection: Binding(
+                    get: { network.showCore }, set: { network.showCore = $0 })
+            ) {
+                Text(L10n.t("menubar.localNetwork")).tag(false)
+                Text(L10n.t("menubar.proxyTraffic")).tag(true).disabled(!client.running)
+            }.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 5) {
+                Text(network.showCore ? L10n.t("menubar.proxyTraffic") : L10n.t("menubar.localNetwork"))
+                Image(systemName: "chevron.down").font(.system(size: 9)).accessibilityHidden(true)
+            }.foregroundStyle(Ink.sub).font(InterfaceFont.toolbar).contentShape(Rectangle())
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(L10n.t("overview.source"))
     }
 }

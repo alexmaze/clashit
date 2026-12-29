@@ -4,6 +4,17 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-30
+
+### Changed
+- Switch profiles at the top of the sidebar and manage them in Profiles. Overview now leads with traffic when the core is stopped and shows routing controls when it is running.
+- Use Back and Forward to revisit pages, including with the sidebar collapsed. The toolbar shows core status across pages.
+- The default theme uses blues from the app icon. The profile switcher displays the same mountain without the tile. Smaller type leaves more room in the sidebar, charts and lists.
+- Requests has a collapsible filter panel. Empty results offer a way to clear the search or filters. Subscription fields flag invalid addresses before submission.
+
+### Removed
+- Removed the command palette and app-specific keyboard shortcuts. Standard macOS editing, settings and dialog shortcuts remain available.
+
 ## [0.8.1] - 2026-12-29
 
 ### Added

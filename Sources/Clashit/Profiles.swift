@@ -12,25 +12,19 @@ struct Profiles: View {
     @LocalState private var renameInput = ""
     @LocalState private var toEditURL: Profile?
     @LocalState private var urlInput = ""
-    @LocalState private var revealURL = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Label(L10n.t("profiles.libraryTitle"), systemImage: "lock.shield.fill").font(
-                        InterfaceFont.sectionTitle)
-                    Spacer()
                     Button(L10n.t("template.library"), systemImage: "square.stack.3d.up") { templates = true }
+                    Spacer(minLength: 4)
+                    Button(L10n.t("profiles.new"), systemImage: "square.and.pencil") {
+                        client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
+                    }.help(L10n.t("profiles.newYAMLHelp"))
                     Button(L10n.t("profiles.importFile"), systemImage: "folder", action: client.chooseFile)
                     Button(L10n.t("command.addSubscription"), systemImage: "link") {
                         client.showSubscription = true
-                    }
-
-                    Button {
-                        client.composer = Profile(name: L10n.t("profile.newDefaultName"), yaml: Profile.example)
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }.help(L10n.t("profiles.newYAMLHelp")).accessibilityLabel(L10n.t("profiles.newYAMLHelp"))
+                    }.buttonStyle(PrimaryActionStyle())
                 }.buttonStyle(LightButtonStyle()).disabled(client.busy || !client.canSave)
                 PendingVersions(client: client)
                 if client.profiles.isEmpty && client.library.pending.isEmpty {
@@ -45,7 +39,7 @@ struct Profiles: View {
                 }
                 ForEach(client.profiles) { profile in
                     let active = client.active.id == profile.id
-                    Panel {
+                    Panel(selected: active) {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack(spacing: 12) {
                                 Symbol(
@@ -53,6 +47,7 @@ struct Profiles: View {
                                     30)
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(profile.displayName).font(InterfaceFont.groupTitle).lineLimit(1)
+                                        .truncationMode(.middle).help(profile.displayName)
                                     Text(
                                         (profile.subscription == nil
                                             ? L10n.t("profiles.kind.local") : L10n.t("profiles.kind.subscription"))
@@ -103,7 +98,6 @@ struct Profiles: View {
                                     if let url = profile.subscription {
                                         Button(L10n.t("profiles.menu.editURL"), systemImage: "link") {
                                             urlInput = url.absoluteString
-                                            revealURL = false
                                             toEditURL = profile
                                         }
                                     }
@@ -227,24 +221,10 @@ struct Profiles: View {
             }.padding(22).frame(width: 400).themedSheet()
         }
         .sheet(item: $toEditURL) { item in
-            let parsed = URL(string: urlInput.trimmingCharacters(in: .whitespacesAndNewlines))
+            let parsed = SubscriptionField.parse(urlInput)
             VStack(alignment: .leading, spacing: 16) {
                 Text(L10n.t("profiles.editURLSheet.title")).font(InterfaceFont.sheetTitle)
-                HStack(spacing: 8) {
-                    if revealURL {
-                        TextField("https://…", text: $urlInput).modifier(FieldSurface())
-                    } else {
-                        SecureField("https://…", text: $urlInput).modifier(FieldSurface())
-                    }
-                    Button {
-                        revealURL.toggle()
-                    } label: {
-                        Image(systemName: revealURL ? "eye.slash" : "eye")
-                    }.buttonStyle(.borderless)
-                        .help(
-                            revealURL
-                                ? L10n.t("profiles.editURLSheet.hideURL") : L10n.t("profiles.editURLSheet.showURL"))
-                }
+                SubscriptionField(input: $urlInput)
                 Text(L10n.t("profiles.editURLSheet.note")).font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Spacer()
@@ -255,7 +235,7 @@ struct Profiles: View {
                             client.updateSubscriptionURL(item, to: parsed)
                         }
                     }.keyboardShortcut(.defaultAction)
-                        .disabled(parsed?.scheme?.lowercased() != "https" || parsed?.host == nil)
+                        .disabled(parsed == nil || client.busy)
                 }
             }.padding(22).frame(width: 440).themedSheet()
         }

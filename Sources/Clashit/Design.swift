@@ -14,12 +14,15 @@ extension Color {
 }
 
 enum InterfaceFont {
-    static let windowTitle = Font.system(size: 15, weight: .medium)
-    static let sectionTitle = Font.system(size: 14, weight: .medium)
-    static let sheetTitle = Font.title2.weight(.medium)
-    static let groupTitle = Font.body.weight(.medium)
-    static let toolbar = Font.system(size: 12, weight: .regular)
-    static let body = Font.body.weight(.regular)
+    static let windowTitle = Font.system(size: 13, weight: .medium)
+    static let sectionTitle = Font.system(size: 13, weight: .semibold)
+    static let sheetTitle = Font.system(size: 16, weight: .medium)
+    static let groupSize: CGFloat = 12.5
+    static let groupTitle = Font.system(size: groupSize, weight: .medium)
+    static let toolbar = Font.system(size: 12)
+    static let body = Font.system(size: 12)
+    static let sidebar = Font.system(size: 13)
+    static let metric = Font.system(size: 26, weight: .medium, design: .rounded).monospacedDigit()
 }
 
 enum Ink {
@@ -33,6 +36,9 @@ enum Ink {
             })
     }
     @MainActor static var sheet: Color { Theme.shared.palette.surface.color }
+    @MainActor static var raised: Color { Theme.shared.palette.raised.color }
+    @MainActor static var downloadStroke: Color { Theme.shared.palette.downloadStroke.color }
+    @MainActor static var uploadStroke: Color { Theme.shared.palette.uploadStroke.color }
     @MainActor static var rail: Color { Theme.shared.palette.rail.color }
     @MainActor static var label: Color { Theme.shared.palette.text.color }
     @MainActor static var sub: Color { Theme.shared.palette.secondary.color }
@@ -42,7 +48,7 @@ enum Ink {
     @MainActor static var selected: Color { Theme.shared.palette.selected.color }
     @MainActor static var active: Color { Theme.shared.palette.accent.color }
     @MainActor static var blue: Color { active }
-    static let green = pair(0x116c53, 0x79d4b6)
+    static let green = pair(0x00734f, 0x59e7aa)
     @MainActor static var down: Color { active }
     @MainActor static var up: Color { Theme.shared.palette.upload.color }
 }
@@ -121,20 +127,21 @@ struct Symbol: View {
 
 struct Panel<Content: View>: View {
     var padding: CGFloat = 18
+    var selected = false
     @ViewBuilder var content: () -> Content
     var body: some View {
         content().frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
-            .background(Ink.tone.opacity(0.62), in: RoundedRectangle(cornerRadius: 10))
+            .controlSurface(radius: 12, selected: selected)
     }
 }
 
 struct StatusDot: View {
     let on: Bool
     var body: some View {
-        let color = on ? Ink.green : .gray
+        let color = on ? Ink.green : Ink.quiet
         Circle().fill(color).frame(width: 7, height: 7)
-
+            .background { if on { Circle().fill(color.opacity(0.15)).padding(-3) } }
             .padding(3)
             .accessibilityHidden(true)
     }
@@ -151,7 +158,7 @@ struct SectionTitle<Trailing: View>: View {
     }
     var body: some View {
         HStack(spacing: 9) {
-            Symbol(icon, 25)
+            Image(systemName: icon).font(.system(size: 15)).foregroundStyle(Ink.active).frame(width: 22, height: 25)
             Text(title).font(InterfaceFont.sectionTitle)
             Spacer(minLength: 2)
             trailing()
@@ -183,7 +190,7 @@ struct PowerButton: View {
                 .labelStyle(.titleAndIcon).font(InterfaceFont.body).padding(.horizontal, 4)
         }
         .disabled(client.busy || !client.canSave)
-        .help(client.running ? L10n.t("command.stopCoreShortcutHelp") : L10n.t("command.startCoreShortcutHelp"))
+        .help(client.running ? L10n.t("command.stopCore") : L10n.t("command.startCore"))
     }
 }
 
@@ -253,14 +260,43 @@ extension View {
         radius: CGFloat = 6, idle: Color = .clear
     ) -> some View {
         background {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(selected || pressed ? Ink.selected : hovered ? Ink.tone : idle)
-                .shadow(color: .black.opacity(selected && !pressed ? 0.085 : 0), radius: 2, y: 1)
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            if selected {
+                shape.fill(Ink.selected)
+                    .overlay { shape.strokeBorder(Ink.label.opacity(0.105), lineWidth: 0.65) }
+                    .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
+            } else {
+                shape.fill(pressed ? Ink.label.opacity(0.12) : hovered ? Ink.tone : idle)
+            }
+        }
+    }
+
+    /// A bright top edge and a short contact shadow distinguish controls from the canvas.
+    @MainActor func controlSurface(
+        radius: CGFloat, selected: Bool = false, pressed: Bool = false, hovered: Bool = false
+    ) -> some View {
+        background {
+            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            shape.fill(Ink.raised)
+                .overlay { shape.fill(Ink.active.opacity(selected ? 0.09 : 0)) }
+                .overlay { shape.fill(Ink.label.opacity(pressed ? 0.08 : hovered ? 0.045 : 0)) }
+                .overlay {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.16), .white.opacity(0.025)],
+                            startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                }
+                .overlay {
+                    shape.strokeBorder(
+                        selected ? Ink.active.opacity(0.65) : Ink.line, lineWidth: selected ? 1 : 0.5)
+                }
+                .shadow(color: .black.opacity(pressed ? 0 : 0.14), radius: 1, y: 1)
+                .shadow(color: .black.opacity(pressed ? 0 : 0.055), radius: 4, y: 2)
         }
     }
 
     @MainActor func themedSheet() -> some View {
-        background(Ink.sheet).foregroundStyle(Ink.label).tint(Ink.active)
+        font(InterfaceFont.body).background(Ink.sheet).foregroundStyle(Ink.label).tint(Ink.active)
     }
 }
 
@@ -293,13 +329,14 @@ struct CompactSwitchStyle: ToggleStyle {
         } label: {
             HStack(spacing: 10) {
                 configuration.label
-                Capsule().fill(configuration.isOn ? Ink.active : Ink.label.opacity(0.23))
-                    .frame(width: 31, height: 18)
+                Capsule().fill(configuration.isOn ? Ink.downloadStroke : Ink.label.opacity(0.21))
+                    .frame(width: 33, height: 19)
+                    .overlay { Capsule().strokeBorder(Ink.line, lineWidth: 0.5) }
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                        Circle().fill(.white).frame(width: 14, height: 14)
+                        Circle().fill(.white).frame(width: 15, height: 15)
                             .shadow(color: .black.opacity(0.18), radius: 1, y: 1).padding(2)
                     }
-                    .animation(reduced ? nil : .easeOut(duration: 0.12), value: configuration.isOn)
+                    .animation(reduced ? nil : .snappy(duration: 0.2), value: configuration.isOn)
             }.frame(minHeight: 28).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .accessibilityRepresentation { Toggle(configuration).toggleStyle(.switch) }
@@ -315,5 +352,87 @@ struct FieldSurface: ViewModifier {
             .overlay {
                 if focused { RoundedRectangle(cornerRadius: 6).strokeBorder(Ink.active, lineWidth: 1.5) }
             }
+    }
+}
+
+/// A single track visually ties mutually exclusive toolbar actions together.
+struct ToolbarSegments<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        HStack(spacing: 1, content: content)
+            .padding(2)
+            .background {
+                let track = RoundedRectangle(cornerRadius: 9, style: .continuous)
+                track.fill(Color.black.opacity(0.062))
+                    .overlay { track.strokeBorder(Ink.label.opacity(0.06), lineWidth: 0.5) }
+            }
+    }
+}
+
+struct PrimaryActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @LocalState private var hover = false
+
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        configuration.label
+            .font(InterfaceFont.toolbar.weight(.medium))
+            .foregroundStyle(Ink.sheet)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 30)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                shape.fill(Ink.active)
+                    .overlay { shape.strokeBorder(.white.opacity(0.26), lineWidth: 0.7) }
+                    .shadow(color: Ink.active.opacity(configuration.isPressed ? 0 : 0.16), radius: 4, y: 2)
+                    .shadow(color: .black.opacity(0.13), radius: 1, y: 1)
+            }
+            .contentShape(Rectangle())
+            .opacity(enabled ? 1 : 0.45)
+            .brightness(configuration.isPressed ? -0.08 : hover && enabled ? 0.045 : 0)
+            .onHover { hover = $0 }
+    }
+}
+
+struct RaisedButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @LocalState private var hovered = false
+
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .controlSurface(radius: 8, pressed: configuration.isPressed, hovered: hovered && enabled)
+            .opacity(enabled ? 1 : 0.48)
+            .onHover { hovered = $0 }
+    }
+}
+
+struct TextSegments<Value: Hashable>: View {
+    let label: String
+    @Binding var selection: Value
+    let options: [Value]
+    let title: (Value) -> String
+
+    var body: some View {
+        ToolbarSegments {
+            ForEach(options, id: \.self) { option in
+                let selected = selection == option
+                Button {
+                    if !selected { selection = option }
+                } label: {
+                    Text(title(option))
+                        .font(InterfaceFont.toolbar.weight(selected ? .medium : .regular))
+                        .foregroundStyle(selected ? Ink.label : Ink.sub)
+                        .padding(.horizontal, 6).frame(minWidth: 38, minHeight: 26)
+                        .lineLimit(1)
+                }.buttonStyle(LightButtonStyle(selected: selected))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .fixedSize()
+        .accessibilityRepresentation {
+            Picker(label, selection: $selection) {
+                ForEach(options, id: \.self) { Text(title($0)).tag($0) }
+            }.pickerStyle(.segmented)
+        }
     }
 }

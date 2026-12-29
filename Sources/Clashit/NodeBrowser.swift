@@ -144,7 +144,7 @@ enum NodeNavigation: Equatable {
     @MainActor static func style(groups: [NodeGroup], width: CGFloat) -> Self {
         guard groups.count > 1 else { return .single }
         guard groups.count <= 6 else { return .sidebar }
-        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let font = NSFont.systemFont(ofSize: InterfaceFont.groupSize, weight: .medium)
         func measure(_ name: String) -> CGFloat {
             ceil((name as NSString).size(withAttributes: [.font: font]).width)
         }
@@ -229,10 +229,9 @@ struct NodeBrowser: View {
             ProviderButton(client: client, kind: .proxies)
             Spacer(minLength: 0)
             if results.current != nil {
-                Picker(L10n.t("proxies.sort.label"), selection: $byDelay) {
-                    Text(L10n.t("proxies.sort.default")).tag(false)
-                    Text(L10n.t("proxies.sort.latency")).tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 145)
+                TextSegments(label: L10n.t("proxies.sort.label"), selection: $byDelay, options: [false, true]) {
+                    L10n.t($0 ? "proxies.sort.latency" : "proxies.sort.default")
+                }
             }
             if client.batch != nil {
                 Button(L10n.t("proxies.cancelTest", client.testing.count)) { client.cancelBatch() }
@@ -242,7 +241,7 @@ struct NodeBrowser: View {
                     systemImage: "speedometer"
                 ) {
                     client.benchmark(results.targets)
-                }.disabled(!results.canTest || client.busy)
+                }.buttonStyle(PrimaryActionStyle()).disabled(!results.canTest || client.busy)
                     .help(L10n.t("proxies.testAllHelp"))
             }
         }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 10)
@@ -277,7 +276,7 @@ struct NodeBrowser: View {
                 if sidebar { Image(systemName: "square.grid.2x2") }
                 Text(L10n.t("proxies.overview")).lineLimit(1)
                 if sidebar { Spacer(minLength: 0) }
-            }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 4).frame(height: 30)
+            }.font(InterfaceFont.groupTitle).padding(.horizontal, 4).frame(height: 30)
         }.buttonStyle(LightButtonStyle(selected: results.selection == overview))
             .accessibilityAddTraits(results.selection == overview ? .isSelected : [])
             .id(overview)
@@ -291,7 +290,7 @@ struct NodeBrowser: View {
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(group.name).font(.system(size: 13, weight: .medium))
+                        Text(group.name).font(InterfaceFont.groupTitle)
                             .lineLimit(1).truncationMode(.middle)
                         if sidebar { Spacer(minLength: 0) }
                         Text(String(group.count)).font(.caption.monospacedDigit())
@@ -322,9 +321,11 @@ struct NodeBrowser: View {
                 if let offline {
                     OfflineMembers(
                         names: offline.servers.keys.sorted(), providers: offline.providerNames,
-                        layout: layout, query: client.filter)
+                        layout: layout, query: client.filter, clear: { client.filter = "" })
                 } else if results.searching {
-                    EmptyState(.noMatches, L10n.t("empty.search", client.filter))
+                    EmptyState(.noMatches, L10n.t("empty.search", client.filter)) {
+                        Button(L10n.t("header.search.clear")) { client.filter = "" }
+                    }
                 } else {
                     EmptyState(
                         .feature(Page.nodes.symbol), L10n.t("proxies.empty"),

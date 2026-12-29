@@ -32,7 +32,6 @@
 "common.quit" = "Quit Clashit";
 "common.settings" = "Settings";
 "common.settingsEllipsis" = "Settings…";
-"common.settingsShortcutHelp" = "Settings ⌘,";
 "common.openSettings" = "Open Settings";
 "common.updateAvailable" = "Update available";
 
@@ -47,34 +46,25 @@
 "page.logs" = "Logs";
 
 "sidebar.group.monitor" = "Monitor";
-"sidebar.group.manage" = "Manage";
+"sidebar.group.proxy" = "Proxy";
+"sidebar.selectProfile" = "Select Profile";
 "sidebar.group.tools" = "Tools";
 "sidebar.toggle" = "Toggle Sidebar";
-"sidebar.toggleShortcutHelp" = "Toggle Sidebar ⌃⌘S";
 
-/* MARK: - App Commands & Command Palette */
+/* MARK: - App Commands */
 "command.importProfile" = "Import Profile…";
 "command.menuTitle" = "Clashit Actions";
 "command.startCore" = "Start Core";
 "command.stopCore" = "Stop Core";
-"command.startCoreShortcutHelp" = "Start Core ⌘R";
-"command.stopCoreShortcutHelp" = "Stop Core ⌘R";
 "command.start" = "Start";
 "command.stop" = "Stop";
-"command.quickActions" = "Quick Actions…";
 "command.addSubscription" = "Add Subscription";
-"command.copyShellProxy" = "Copy Terminal Proxy Command";
-"command.switchMode" = "Switch to %@ Mode";
-"palette.searchPlaceholder" = "Search pages, actions, and proxies…";
-"palette.empty" = "No matching actions";
 
 /* MARK: - Window Chrome & Search */
 "header.search.requests" = "Search requests";
 "header.search.proxies" = "Search proxies";
 "header.search.rules" = "Search rules";
 "header.search.logs" = "Search logs";
-"header.search.shortcutHelp" = "Search ⌘F";
-"header.search.focus" = "Focus Search";
 "header.search.clear" = "Clear Search";
 "header.routePicker.help" = "Switch outbound mode";
 "header.routePicker.disabledHelp" = "Start core to switch outbound mode";
@@ -353,6 +343,7 @@
 
 "profiles.libraryTitle" = "Profiles";
 "profiles.importFile" = "Import File";
+"profiles.new" = "New Profile";
 "profiles.newYAMLHelp" = "New YAML Profile";
 "profiles.empty.title" = "Drop a YAML File Here";
 "profiles.empty.note" = "Or paste a subscription URL, or start from the built-in example template.";
@@ -1191,3 +1182,11 @@
 "geo.saved" = "%@ verified and saved";
 "geo.version" = "Profile version";
 "geo.referenced" = "In rules";
+"overview.source" = "Traffic source";
+"overview.waiting" = "Waiting for traffic samples…";
+"requests.filters" = "Filters";
+"requests.reset" = "Clear Filters";
+"requests.inspector.close" = "Close Details";
+"logs.clearConfirm" = "Clear all log entries?";
+"navigation.back" = "Go Back";
+"navigation.next" = "Go Forward";

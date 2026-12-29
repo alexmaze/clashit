@@ -73,7 +73,7 @@ Two interactive live-network verification commands temporarily modify local rout
 
 ## Icon & Menu Bar Asset Verification
 
-- The main app icon is procedurally drawn by [`Scripts/Icon.swift`](../Scripts/Icon.swift).
+- The app icon and profile switcher share [`IconArtwork.swift`](../Sources/Clashit/IconArtwork.swift). [`Scripts/Icon.swift`](../Scripts/Icon.swift) exports the icon set with its porcelain background. The switcher draws the same mountain on transparency.
 - The 18 × 18 pt menu bar template glyph (hollow when idle, solid when active) is drawn by [`Sources/Clashit/StatusMark.swift`](../Sources/Clashit/StatusMark.swift).
 
 After building `dist/Clashit.app`, inspect the rendered `.icns` and 1×/2× menu bar bounds:

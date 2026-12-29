@@ -69,6 +69,7 @@ struct LocalizationUITests {
             #expect(Page.nodes.title == "Proxies")
             #expect(Page.rules.title == "Rules")
             #expect(Page.profiles.title == "Profiles")
+            #expect(NavigationSection.allCases.map(\.title) == ["Monitor", "Proxy", "Tools"])
             #expect(Page.tools.title == "Diagnostics")
             #expect(Page.logs.title == "Logs")
         }
@@ -78,7 +79,8 @@ struct LocalizationUITests {
             #expect(Page.usage.title == "流量统计")
             #expect(Page.nodes.title == "策略组")
             #expect(Page.rules.title == "分流规则")
-            #expect(Page.profiles.title == "配置文件")
+            #expect(Page.profiles.title == "配置库")
+            #expect(NavigationSection.allCases.map(\.title) == ["监控", "代理", "工具"])
             #expect(Page.tools.title == "网络诊断")
             #expect(Page.logs.title == "事件日志")
         }

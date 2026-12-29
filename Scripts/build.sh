@@ -39,7 +39,8 @@ for lproj in Sources/ClashL10n/Resources/*.lproj; do
     rm -rf "$app/Contents/Resources/$name"
     cp -R "$lproj" "$app/Contents/Resources/$name"
 done
-swift Scripts/Icon.swift "$scratch/Clashit.iconset"
+swiftc Scripts/Icon.swift Sources/Clashit/IconArtwork.swift -o "$scratch/ClashitIconExporter"
+"$scratch/ClashitIconExporter" "$scratch/Clashit.iconset"
 iconutil -c icns "$scratch/Clashit.iconset" -o "$app/Contents/Resources/Clashit.icns"
 codesign "${sign_args[@]}" "$app"
 codesign --verify --deep --strict "$app"

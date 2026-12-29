@@ -30,12 +30,19 @@ struct Palette {
     let text: Shades
     let accent: Shades
     let upload: Shades
+    // Chart strokes and switch tracks can be more vivid than small text.
+    let downloadStroke: Shades
+    let uploadStroke: Shades
     let mutedLight: Double
 
-    var rail: Shades { surface.mixed(with: text, light: 0.05, dark: 0.055) }
-    var selected: Shades { surface.mixed(with: text, light: 0.11, dark: 0.12) }
-    var secondary: Shades { surface.mixed(with: text, light: max(0.82, mutedLight + 0.06), dark: 0.84) }
-    var muted: Shades { surface.mixed(with: text, light: mutedLight, dark: 0.73) }
+    var rail: Shades { surface.mixed(with: text, light: 0.046, dark: 0.045) }
+    var raised: Shades { surface.mixed(with: text, light: 0.012, dark: 0.06) }
+    var selected: Shades {
+        let elevated = surface.mixed(with: text, light: 0, dark: 0.105)
+        return Shades(0xffffff, elevated.dark)
+    }
+    var secondary: Shades { surface.mixed(with: text, light: max(0.80, mutedLight + 0.06), dark: 0.79) }
+    var muted: Shades { surface.mixed(with: text, light: mutedLight, dark: 0.66) }
 }
 
 enum ColorTheme: String, CaseIterable {
@@ -55,52 +62,76 @@ enum ColorTheme: String, CaseIterable {
         case .vesper: "Vesper"
         }
     }
+    private static let iconBlue = Shades(IconArtwork.deepBlue, IconArtwork.brightBlue)
+
     var palette: Palette {
         switch self {
         case .standard:
             Palette(
-                surface: Shades(0xf8f9fc, 0x282a35), text: Shades(0x222633, 0xf2f2f7),
-                accent: Shades(0x5264c7, 0xa8b4ff), upload: Shades(0x127366, 0x72cabc), mutedLight: 0.71)
+                surface: Shades(0xfcfcfe, 0x282a36), text: Shades(0x24252e, 0xf8f8f3),
+                accent: Self.iconBlue, upload: Shades(0xc81c65, 0xff91b6),
+                downloadStroke: Self.iconBlue, uploadStroke: Shades(0xff3984, 0xff80ac),
+                mutedLight: 0.71)
         case .catppuccin:
             Palette(
-                surface: Shades(0xeff1f5, 0x1e1e2e), text: Shades(0x4c4f69, 0xcdd6f4),
-                accent: Shades(0x8839ef, 0xcba6f7), upload: Shades(0x08756a, 0x94e2d5), mutedLight: 0.86)
+                surface: Shades(0xf6f4ff, 0x211e33), text: Shades(0x423858, 0xe6defe),
+                accent: Shades(0x7831de, 0xcda4ff), upload: Shades(0x006d78, 0x5de5da),
+                downloadStroke: Shades(0x893bff, 0xc790ff), uploadStroke: Shades(0x029d9f, 0x4de6d5),
+                mutedLight: 0.80)
         case .dracula:
             Palette(
-                surface: Shades(0xf7f4fb, 0x282a36), text: Shades(0x343044, 0xf8f8f2),
-                accent: Shades(0x8251b9, 0xbd93f9), upload: Shades(0x14754b, 0x75dbad), mutedLight: 0.73)
+                surface: Shades(0xfcf7ff, 0x282a36), text: Shades(0x362c46, 0xf8f8f2),
+                accent: Shades(0xb3238b, 0xff86d6), upload: Shades(0x007448, 0x57f796),
+                downloadStroke: Shades(0xe535ae, 0xff79cb), uploadStroke: Shades(0x00a467, 0x50fa7b),
+                mutedLight: 0.74)
         case .everforest:
             Palette(
-                surface: Shades(0xf5f5e9, 0x2b3336), text: Shades(0x424e45, 0xe6dfcb),
-                accent: Shades(0x587536, 0xa7c080), upload: Shades(0x355e91, 0x8eb9dc), mutedLight: 0.83)
+                surface: Shades(0xf6faed, 0x26342f), text: Shades(0x303f39, 0xe5f6dc),
+                accent: Shades(0x277440, 0x9ae684), upload: Shades(0xa34306, 0xffbd74),
+                downloadStroke: Shades(0x37a34d, 0x90e670), uploadStroke: Shades(0xd47620, 0xffb668),
+                mutedLight: 0.78)
         case .gruvbox:
             Palette(
-                surface: Shades(0xfbf1d7, 0x32302f), text: Shades(0x4e4134, 0xe2d3ab),
-                accent: Shades(0xab511a, 0xe8a05e), upload: Shades(0x32695f, 0x89bca4), mutedLight: 0.8)
+                surface: Shades(0xfff6df, 0x322c28), text: Shades(0x493620, 0xfff0cc),
+                accent: Shades(0xb33c0b, 0xff974d), upload: Shades(0x216d61, 0x71e2b7),
+                downloadStroke: Shades(0xf35c1a, 0xff8534), uploadStroke: Shades(0x00a080, 0x60dfab),
+                mutedLight: 0.77)
         case .monokai:
             Palette(
-                surface: Shades(0xfaf9f3, 0x272822), text: Shades(0x383932, 0xf8f8f2),
-                accent: Shades(0xb12062, 0xff6a9e), upload: Shades(0x476a13, 0xa6e22e), mutedLight: 0.75)
+                surface: Shades(0xfffaf4, 0x272823), text: Shades(0x32302e, 0xfaf9ee),
+                accent: Shades(0xcb0751, 0xff73a1), upload: Shades(0x406f00, 0xb8ef55),
+                downloadStroke: Shades(0xff1463, 0xff568b), uploadStroke: Shades(0x699f12, 0xb3f33b),
+                mutedLight: 0.74)
         case .nord:
             Palette(
-                surface: Shades(0xeceff4, 0x2e3440), text: Shades(0x2e3440, 0xeceff4),
-                accent: Shades(0x2c6a86, 0x88c0d0), upload: Shades(0x695193, 0xbda1d2), mutedLight: 0.74)
+                surface: Shades(0xf1f7fc, 0x293445), text: Shades(0x283849, 0xecf5ff),
+                accent: Shades(0x006a94, 0x6fddff), upload: Shades(0x7742ba, 0xc6a4ff),
+                downloadStroke: Shades(0x0096cf, 0x60d8ff), uploadStroke: Shades(0x9954f9, 0xc099ff),
+                mutedLight: 0.74)
         case .oneDark:
             Palette(
-                surface: Shades(0xfafafa, 0x282c34), text: Shades(0x383a42, 0xd6dce6),
-                accent: Shades(0x2069b3, 0x61afef), upload: Shades(0x377143, 0x98c379), mutedLight: 0.75)
+                surface: Shades(0xf9fbfe, 0x242a35), text: Shades(0x303644, 0xe5edff),
+                accent: Shades(0x0061ca, 0x6db4ff), upload: Shades(0xa03a0b, 0xffb377),
+                downloadStroke: Shades(0x077aff, 0x59acff), uploadStroke: Shades(0xe86d2b, 0xffa764),
+                mutedLight: 0.74)
         case .tokyo:
             Palette(
-                surface: Shades(0xe9ebf5, 0x1a1b26), text: Shades(0x343b58, 0xc0caf5),
-                accent: Shades(0x425ac5, 0x7aa2f7), upload: Shades(0x006e61, 0x73daca), mutedLight: 0.78)
+                surface: Shades(0xf2f3ff, 0x1a1b2b), text: Shades(0x323652, 0xd9dfff),
+                accent: Shades(0x5044db, 0x9b9aff), upload: Shades(0x007265, 0x44edd0),
+                downloadStroke: Shades(0x6652ff, 0x928bff), uploadStroke: Shades(0x009e85, 0x3df0cc),
+                mutedLight: 0.76)
         case .solarized:
             Palette(
-                surface: Shades(0xfdf6e3, 0x002b36), text: Shades(0x455c63, 0xb1c5c4),
-                accent: Shades(0x087876, 0x48bdb4), upload: Shades(0x504ea3, 0xb4a7ff), mutedLight: 0.89)
+                surface: Shades(0xfdf7e8, 0x002b36), text: Shades(0x3c5055, 0xd2e7e6),
+                accent: Shades(0x007572, 0x43ded8), upload: Shades(0xb03552, 0xff92a1),
+                downloadStroke: Shades(0x009f97, 0x39dfd6), uploadStroke: Shades(0xf54c70, 0xff8599),
+                mutedLight: 0.84)
         case .vesper:
             Palette(
-                surface: Shades(0xf8f6f3, 0x161616), text: Shades(0x30302f, 0xe3e1de),
-                accent: Shades(0x9c571e, 0xffc799), upload: Shades(0x22665e, 0x99d4ca), mutedLight: 0.72)
+                surface: Shades(0xfcf9f4, 0x1b1919), text: Shades(0x322f2e, 0xf5f1ef),
+                accent: Shades(0x9c5000, 0xffc477), upload: Shades(0x00735c, 0x69efd1),
+                downloadStroke: Shades(0xca7f1b, 0xffbb5f), uploadStroke: Shades(0x00a283, 0x5df4cf),
+                mutedLight: 0.73)
         }
     }
 }
@@ -119,16 +150,122 @@ enum ColorTheme: String, CaseIterable {
     }
 }
 
-struct ThemePicker: View {
+struct AppearanceOption: View {
+    let mode: Appearance
+    let selected: Bool
+    let action: () -> Void
+    @LocalState private var hovered = false
+
     var body: some View {
-        @Bindable var theme = Theme.shared
-        PairRow(L10n.t("theme.name")) {
-            ChoiceMenu(title: theme.choice.title, swatch: Ink.active) {
-                Picker(L10n.t("theme.name"), selection: $theme.choice) {
-                    ForEach(ColorTheme.allCases, id: \.self) { item in Text(item.title).tag(item) }
-                }.pickerStyle(.inline)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+                thumbnail(dark: mode == .dark)
+                    .overlay {
+                        if mode == .system {
+                            thumbnail(dark: true).mask {
+                                HStack(spacing: 0) {
+                                    Color.clear
+                                    Color.black
+                                }
+                            }
+                        }
+                    }
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(Ink.line, lineWidth: 1) }
+                    .padding(3)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(selected ? Ink.active : hovered ? Ink.quiet : .clear, lineWidth: 2)
+                    }
+                Text(mode.title).font(.callout.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Ink.label : Ink.sub)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { hovered = $0 }
+            .accessibilityLabel(mode.title).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func thumbnail(dark: Bool) -> some View {
+        let palette = Theme.shared.palette
+        func color(_ pair: Shades) -> Color { Color(rgb: dark ? pair.dark : pair.light) }
+        let accent = color(palette.downloadStroke)
+        return HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 3) {
+                    ForEach(0..<3) { _ in Circle().frame(width: 4, height: 4) }
+                }.foregroundStyle(color(palette.muted))
+                Spacer()
+                Capsule().fill(accent).frame(height: 5)
+                Capsule().fill(color(palette.muted).opacity(0.42)).frame(height: 4)
+                Capsule().fill(color(palette.muted).opacity(0.42)).frame(width: 16, height: 4)
+            }.frame(width: 26).padding(.vertical, 6)
+            VStack(alignment: .leading, spacing: 6) {
+                Capsule().fill(color(palette.text)).frame(width: 25, height: 5)
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach([10, 18, 12, 23, 8, 14, 20, 16], id: \.self) { height in
+                        RoundedRectangle(cornerRadius: 2).fill(height > 16 ? color(palette.uploadStroke) : accent)
+                            .frame(
+                                minWidth: 3, idealWidth: 7, maxWidth: .infinity
+                            ).frame(height: CGFloat(height))
+                    }
+                }
+            }.padding(9).background(color(palette.surface), in: RoundedRectangle(cornerRadius: 5))
+        }.padding(7).frame(height: 66).background(color(palette.rail))
+            .accessibilityHidden(true)
+    }
+}
+
+struct ThemePicker: View {
+    @LocalState private var hovered: ColorTheme?
+    var body: some View {
+        let theme = Theme.shared
+        VStack(spacing: 10) {
+            HStack {
+                Text(L10n.t("theme.name")).font(InterfaceFont.groupTitle)
+                Spacer()
+                Text((hovered ?? theme.choice).title).foregroundStyle(Ink.sub)
             }
-        }
+            HStack(spacing: 4) {
+                ForEach(ColorTheme.allCases, id: \.self) { item in
+                    let chosen = item == theme.choice
+                    let accent = item.palette.accent.color
+                    Button {
+                        theme.choice = item
+                    } label: {
+                        Circle().fill(
+                            LinearGradient(
+                                colors: [
+                                    item.palette.downloadStroke.color, accent, item.palette.uploadStroke.color,
+                                ],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay {
+                            Circle().strokeBorder(.white.opacity(0.32), lineWidth: 0.75)
+                        }
+                        .shadow(color: accent.opacity(0.21), radius: 2, y: 1)
+                        .frame(width: 28, height: 28)
+                        .overlay {
+                            if chosen {
+                                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(item.palette.surface.color)
+                            }
+                        }
+                        .padding(3).overlay {
+                            Circle().strokeBorder(
+                                chosen ? accent : hovered == item ? Ink.quiet : .clear,
+                                lineWidth: chosen ? 2 : 1)
+                        }
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .onHover { over in
+                            if over { hovered = item } else if hovered == item { hovered = nil }
+                        }
+                        .help(item.title).accessibilityLabel(item.title)
+                        .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+            }
+        }.padding(.vertical, 5)
     }
 }
 

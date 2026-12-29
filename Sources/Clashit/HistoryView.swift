@@ -15,9 +15,9 @@ struct UsagePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Picker(L10n.t("history.range.label"), selection: $range) {
-                    ForEach(HistoryRange.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 310)
+                TextSegments(
+                    label: L10n.t("history.range.label"), selection: $range,
+                    options: HistoryRange.allCases, title: \.title)
                 Spacer()
                 Text(client.active.displayName).foregroundStyle(Ink.sub).lineLimit(1)
                 Button(L10n.t("usage.clearHistory"), systemImage: "trash") { clear = true }.labelStyle(.iconOnly)
@@ -49,9 +49,7 @@ struct UsagePage: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 13) {
                         HStack(alignment: .firstTextBaseline) {
-                            Text(bytes(snapshot.download + snapshot.upload)).font(
-                                .system(size: 23, weight: .regular)
-                            ).monospacedDigit()
+                            Text(bytes(snapshot.download + snapshot.upload)).font(InterfaceFont.metric)
                             Spacer()
                             if let start = snapshot.points.first?.id, let end = snapshot.points.last?.id {
                                 Text(L10n.monthDay(start) + " – " + L10n.monthDay(end)).foregroundStyle(Ink.sub)
@@ -69,21 +67,21 @@ struct UsagePage: View {
                                     L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
                                 y: .value(L10n.t("overview.download"), Double(point.download) / 1_048_576),
                                 width: .ratio(0.6)
-                            ).foregroundStyle(Ink.down)
+                            ).foregroundStyle(Ink.downloadStroke)
                             BarMark(
                                 x: .value(
                                     L10n.t("usage.chart.time"), point.id, unit: range == .today ? .hour : .day),
                                 y: .value(L10n.t("overview.upload"), Double(point.upload) / 1_048_576),
                                 width: .ratio(0.6)
-                            ).foregroundStyle(Ink.up)
+                            ).foregroundStyle(Ink.uploadStroke)
                         }.chartYAxisLabel("MB").frame(height: 157).padding(.vertical, 8)
                         Hairline()
                         HStack {
                             Text(L10n.t("usage.ranking.title")).font(InterfaceFont.groupTitle)
                             Spacer()
-                            Picker(L10n.t("dimension.label"), selection: $client.usageDimension) {
-                                ForEach(TrafficDimension.allCases, id: \.self) { Text($0.title).tag($0) }
-                            }.labelsHidden().pickerStyle(.segmented).frame(width: 248)
+                            TextSegments(
+                                label: L10n.t("dimension.label"), selection: $client.usageDimension,
+                                options: TrafficDimension.allCases, title: \.title)
                         }
                         Text(L10n.t("usage.ranking.note")).foregroundStyle(.secondary).font(.caption)
                         ForEach(snapshot.rows) { row in
@@ -104,8 +102,10 @@ struct UsagePage: View {
                                         let scale =
                                             geo.size.width / CGFloat(max(1, snapshot.rows.first?.total ?? 1))
                                         HStack(spacing: 0) {
-                                            Rectangle().fill(Ink.down).frame(width: CGFloat(row.download) * scale)
-                                            Rectangle().fill(Ink.up).frame(width: CGFloat(row.upload) * scale)
+                                            Rectangle().fill(Ink.downloadStroke).frame(
+                                                width: CGFloat(row.download) * scale)
+                                            Rectangle().fill(Ink.uploadStroke).frame(
+                                                width: CGFloat(row.upload) * scale)
                                         }
                                     }.frame(height: 5).background(Ink.tone).clipShape(Capsule())
                                 }.padding(.vertical, 5).contentShape(Rectangle())
@@ -163,7 +163,6 @@ struct OfflineView: View {
                         1)
                     Spacer()
                     if !rules { NodeLayoutPicker(layout: $layout) }
-                    PowerButton(client: client).buttonStyle(.borderedProminent).tint(Ink.active)
                 }.padding(.horizontal, 20).padding(.vertical, 13)
                 Hairline()
                 if rules {
@@ -173,7 +172,9 @@ struct OfflineView: View {
                     }
                     if indices.isEmpty {
                         if !query.isEmpty {
-                            EmptyState(.noMatches, L10n.t("empty.search", query))
+                            EmptyState(.noMatches, L10n.t("empty.search", query)) {
+                                Button(L10n.t("header.search.clear")) { client.filter = "" }
+                            }
                         } else {
                             EmptyState(
                                 .feature(Page.rules.symbol), L10n.t("offline.emptyRules"),
@@ -226,13 +227,16 @@ struct OfflineMembers: View {
     let providers: [String]
     let layout: NodeLayout
     var query = ""
+    var clear: (() -> Void)?
 
     var body: some View {
         let names = self.names.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
         let providers = self.providers.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
         if names.isEmpty && providers.isEmpty {
             if !query.isEmpty {
-                EmptyState(.noMatches, L10n.t("empty.search", query))
+                EmptyState(.noMatches, L10n.t("empty.search", query)) {
+                    if let clear { Button(L10n.t("header.search.clear"), action: clear) }
+                }
             } else {
                 EmptyState(
                     .feature(Page.nodes.symbol), L10n.t("offline.emptyGroups"), note: L10n.t("offline.emptyNote"))

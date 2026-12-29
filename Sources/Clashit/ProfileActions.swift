@@ -177,7 +177,7 @@ extension Client {
     }
 
     func checkSubscriptions(now: Date = .now) {
-        guard canSave, !busy, composer == nil, review == nil, ruleTarget == nil, !showSubscription, !palette,
+        guard canSave, !busy, composer == nil, review == nil, ruleTarget == nil, !showSubscription,
             let item = profiles.first(where: { p in
                 guard !library.full(p.id) else { return false }
                 var copy = p

@@ -36,8 +36,10 @@ struct EmptyState<Actions: View>: View {
     private var icon: some View {
         Image(systemName: kind.symbol)
             .symbolRenderingMode(.monochrome)
-            .font(.system(size: compact ? 21 : kind == .noMatches ? 23 : 36, weight: .light))
-            .foregroundStyle(Ink.sub)
+            .font(.system(size: compact ? 20 : 27, weight: .regular))
+            .foregroundStyle(kind == .failure ? Color.orange : Ink.active)
+            .frame(width: compact ? 36 : 58, height: compact ? 36 : 58)
+            .background(Ink.active.opacity(0.08), in: Circle())
             .accessibilityHidden(true)
     }
 
@@ -56,34 +58,19 @@ struct EmptyState<Actions: View>: View {
             } else {
                 icon.padding(.bottom, compact ? 2 : 5)
                 Text(title)
-                    .font(compact ? InterfaceFont.sectionTitle : .system(size: 17, weight: .medium))
+                    .font(compact ? InterfaceFont.sectionTitle : InterfaceFont.sheetTitle)
                     .foregroundStyle(Ink.label)
                 if let note {
                     Text(note).lineSpacing(3).frame(maxWidth: 340)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                actions.buttonStyle(EmptyActionStyle())
-                    .padding(.top, compact ? 4 : 8)
             }
+            actions.buttonStyle(PrimaryActionStyle())
+                .padding(.top, compact ? 4 : 8)
         }
         .multilineTextAlignment(.center)
         .foregroundStyle(Ink.sub)
         .padding(compact ? 16 : 22)
         .frame(maxWidth: .infinity, maxHeight: compact ? nil : .infinity)
-    }
-}
-
-private struct EmptyActionStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(InterfaceFont.body)
-            .foregroundStyle(Ink.sheet)
-            .padding(.horizontal, 13)
-            .frame(minHeight: 29)
-            .background(Ink.active, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .contentShape(Rectangle())
-            .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.45)
     }
 }

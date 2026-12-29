@@ -94,6 +94,19 @@ import Testing
     #expect(state() == .filtered)
 }
 
+@MainActor @Test func profileMarkAndDefaultThemeShareIconColors() throws {
+    let palette = ColorTheme.standard.palette
+    #expect(palette.accent == Shades(IconArtwork.deepBlue, IconArtwork.brightBlue))
+    #expect(palette.downloadStroke == palette.accent)
+    #expect(!IconArtwork.profileMark.isTemplate)
+    let mark = NSBitmapImageRep(cgImage: IconArtwork.render(pixels: 128, markOnly: true))
+    // The tile would cover the area beside the peak. The mark must be transparent there.
+    let background = try #require(mark.colorAt(x: 30, y: 30))
+    let peak = try #require(mark.colorAt(x: 64, y: 45)?.usingColorSpace(.sRGB))
+    #expect(background.alphaComponent == 0)
+    #expect(peak.alphaComponent == 1 && peak.blueComponent > peak.redComponent)
+}
+
 @Test func themeTextContrast() {
     func luminance(_ rgb: Int) -> Double {
         func linear(_ shift: Int) -> Double {
@@ -115,6 +128,10 @@ import Testing
         }
         #expect(contrast(p.muted.light, p.rail.light) >= 4.5)
         #expect(contrast(p.muted.dark, p.rail.dark) >= 4.5)
+        for stroke in [p.downloadStroke, p.uploadStroke] {
+            #expect(contrast(stroke.light, p.surface.light) >= 3, "\(item) light graph")
+            #expect(contrast(stroke.dark, p.surface.dark) >= 3, "\(item) dark graph")
+        }
         // Selected controls use regular text and an accent-colored navigation symbol.
         #expect(contrast(p.text.light, p.selected.light) >= 4.5)
         #expect(contrast(p.text.dark, p.selected.dark) >= 4.5)
@@ -153,13 +170,20 @@ func previewAppearance() async throws {
     let suite = UUID().uuidString
     let layoutDefaults = try #require(UserDefaults(suiteName: suite))
     defer { layoutDefaults.removePersistentDomain(forName: suite) }
-    let client = Client(directory: dir)
+    let client = Client(directory: dir, processDefaults: layoutDefaults)
     if let icon = NSImage(
         contentsOf: output.deletingLastPathComponent().appendingPathComponent(
             "Clashit.app/Contents/Resources/Clashit.icns"))
     {
         NSApp.applicationIconImage = icon
     }
+    var adapter = Adapter()
+    adapter.name = "en0"
+    adapter.label = "Wi-Fi"
+    adapter.ip = "192.0.2.17"
+    adapter.router = "192.0.2.1"
+    adapter.dns = [adapter.router]
+    client.network.adapter = adapter
     try client.preview([
         Profile(
             name: "本地示例",
@@ -233,6 +257,43 @@ func previewAppearance() async throws {
             ProfileReview(client: client, profile: candidate).themedSheet()
                 .environment(\.locale, Localization.shared.locale),
             "Review.png", NSSize(width: 660, height: 620), night: true)
+        let stopped = Client(directory: dir.appendingPathComponent("stopped"), processDefaults: layoutDefaults)
+        try stopped.preview([Profile(name: "TAG", yaml: client.active.yaml)])
+        stopped.network.adapter = adapter
+        stopped.page = .home
+        let start = Date().addingTimeInterval(-24)
+        var received: UInt64 = 0
+        var sent: UInt64 = 0
+        for second in 0...24 {
+            received += [971, 2910, 720, 12300, 2130, 3520, 680, 1280][second % 8]
+            sent += [971, 1360, 3260, 720, 180, 2470][second % 6]
+            stopped.network.meter.record(
+                time: start.addingTimeInterval(Double(second)), down: received, up: sent)
+        }
+        try await save(
+            AlpineWindow(client: stopped).environment(\.locale, Localization.shared.locale),
+            "Stopped.png", NSSize(width: 1029, height: 674), night: true)
+        stopped.compactSidebar = true
+        try await save(
+            AlpineWindow(client: stopped).environment(\.locale, Localization.shared.locale),
+            "Compact.png", NSSize(width: 900, height: 622), night: true)
+        stopped.compactSidebar = false
+        try stopped.preview([
+            Profile(name: "工作网络 · Very Long Profile Name · Singapore 03", yaml: client.active.yaml)
+        ])
+        stopped.proxyEnabled = true
+        try await save(
+            AlpineWindow(client: stopped).environment(\.locale, Localization.shared.locale),
+            "Restore.png", NSSize(width: 900, height: 622), night: false)
+        for page in [Page.home, .rules, .logs, .tools] {
+            client.page = page
+            try await save(
+                AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+                "Idle-\(page.rawValue).png", NSSize(width: 900, height: 622), night: false)
+        }
+        try await save(
+            Subscription(client: client).themedSheet().environment(\.locale, Localization.shared.locale),
+            "Subscription.png", NSSize(width: 445, height: 245), night: false)
         client.page = .geo
         let geo = GeoStore(directory: dir, revision: try #require(client.active.revision))
         try geo.install(Data(count: 8_595_934), database: .country, replacing: nil)
@@ -391,6 +452,17 @@ func previewAppearance() async throws {
             MenuContent(client: client).environment(\.locale, Localization.shared.locale),
             "Menu-live.png", NSSize(width: 396, height: 340), night: true)
 
+        client.page = .home
+        for theme in ColorTheme.allCases {
+            Theme.shared.choice = theme
+            for dark in [false, true] {
+                try await save(
+                    AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+                    "Theme-\(theme.rawValue)-\(dark ? "dark" : "light").png", size, night: dark)
+            }
+        }
+        Theme.shared.choice = .standard
+        client.page = .nodes
         let original = client.proxies
         let key = NodeDestination.key(for: client.active)
         defer {
@@ -419,6 +491,28 @@ func previewAppearance() async throws {
         try await save(
             AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
             "Running-en.png", NSSize(width: 900, height: 622), night: false)
+        client.compactSidebar = true
+        client.page = .connections
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Compact-requests.png", NSSize(width: 900, height: 622), night: false)
+        client.compactSidebar = false
+        client.page = .home
+        let previous = client.proxies
+        let longRoute = try JSONSerialization.data(withJSONObject: [
+            "name": group, "type": "Selector", "now": names[5], "all": names,
+        ])
+        client.proxies[group] = try JSONDecoder().decode(Proxy.self, from: longRoute)
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Long-route.png", NSSize(width: 900, height: 622), night: false)
+        client.proxies = previous
+        for page in [Page.connections, .profiles, .logs] {
+            client.page = page
+            try await save(
+                AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+                "Small-\(page.rawValue).png", NSSize(width: 900, height: 622), night: false)
+        }
         client.page = .nodes
         client.markUnconfirmed(group, requested: names[5], error: URLError(.timedOut))
         try await save(
@@ -427,5 +521,94 @@ func previewAppearance() async throws {
         try await save(
             MenuContent(client: client).environment(\.locale, Localization.shared.locale),
             "Menu-error.png", NSSize(width: 396, height: 340), night: false)
+    }
+}
+
+@MainActor @Test func subscriptionFieldValidation() {
+    #expect(SubscriptionField.parse("  https://example.org/profile?t=abc\n")?.query == "t=abc")
+    for input in ["", "http://example.org", "https://", "https:///path", "https://a.org\nhttps://b.org"] {
+        #expect(SubscriptionField.parse(input) == nil)
+    }
+}
+
+@MainActor @Test func appearanceControlsFitSmallSettingsWindow() async {
+    _ = NSApplication.shared
+    for language in [AppLanguage.en, .zhHans] {
+        await Localization.shared.withMainLanguage(language) {
+            let row = HStack(spacing: 16) {
+                ForEach(Appearance.allCases, id: \.self) { mode in
+                    AppearanceOption(mode: mode, selected: true, action: {})
+                }
+            }
+            for view in [AnyView(row), AnyView(ThemePicker())] {
+                let measured = NSHostingView(rootView: view).fittingSize
+                #expect(measured.width <= 500)
+            }
+        }
+    }
+}
+
+@Test func sidebarFollowsPageMenuOrder() {
+    let pages = NavigationSection.allCases.flatMap(\.pages)
+    #expect(pages == Page.allCases)
+}
+
+@MainActor @Test func navigationRestoresPagesAndDropsForwardBranch() {
+    let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = Client(directory: directory)
+    client.navigate(back: true)
+    client.page = .nodes
+    client.page = .nodes
+    client.page = .logs
+    client.navigate(back: true)
+    #expect(client.page == .nodes)
+    client.navigate(back: false)
+    #expect(client.page == .logs)
+    client.navigate(back: true)
+    client.navigate(back: true)
+    #expect(client.page == .home)
+    client.page = .profiles
+    client.navigate(back: false)
+    #expect(client.page == .profiles && client.nextPages.isEmpty)
+    for _ in 0..<50 {
+        client.page = .tools
+        client.page = .nodes
+    }
+    #expect(client.previousPages.count == 64)
+}
+
+@MainActor @Test func graphScaleAndCurveRespectSamples() {
+    let unit = 1_048_576.0
+    #expect(Scope.verticalScale(peak: 0).ceiling == 1024)
+    #expect(Scope.verticalScale(peak: 2.1 * unit).ceiling == 2.5 * unit)
+    for i in 0...50 {
+        let peak = pow(1.4, Double(i)) * 1024
+        let scale = Scope.verticalScale(peak: peak)
+        #expect(scale.ceiling >= peak && scale.ceiling < peak * 1.5)
+        #expect((3...5).contains(scale.ticks))
+    }
+    let points = [
+        CGPoint(x: 0, y: 12), CGPoint(x: 3, y: 0), CGPoint(x: 10, y: 2),
+        CGPoint(x: 19, y: 16), CGPoint(x: 19.2, y: 4),
+    ]
+    var vertices = [CGPoint]()
+    func checkVertex(_ element: Path.Element) {
+        switch element {
+        case .move(let p), .line(let p): vertices.append(p)
+        case .curve(let p, let a, let b):
+            let last = vertices.last ?? p
+            let bounds = min(last.y, p.y)...max(last.y, p.y)
+            #expect(bounds.contains(a.y) && bounds.contains(b.y))
+            vertices.append(p)
+        default: Issue.record("Unexpected curve element")
+        }
+    }
+    Scope.curve(points).forEach(checkVertex)
+    // SwiftUI.Path can store fractional coordinates at single precision.
+    #expect(vertices.count == points.count)
+    for (actual, sample) in zip(vertices, points) {
+        #expect(abs(actual.x - sample.x) <= CGFloat(Float(sample.x).ulp))
+        #expect(abs(actual.y - sample.y) <= CGFloat(Float(sample.y).ulp))
     }
 }

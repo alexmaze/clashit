@@ -186,28 +186,28 @@ struct ClashitCommands: Commands {
                 revealMain()
                 client.chooseFile()
             }
-            .keyboardShortcut("o").disabled(client.busy)
+            .disabled(client.busy)
         }
         CommandGroup(after: .sidebar) {
+            Button(L10n.t("navigation.back")) { client.navigate(back: true) }
+                .disabled(client.previousPages.isEmpty || !client.mainWindowActive)
+            Button(L10n.t("navigation.next")) { client.navigate(back: false) }
+                .disabled(client.nextPages.isEmpty || !client.mainWindowActive)
+            Divider()
             Button(L10n.t("sidebar.toggle")) {
                 revealMain()
                 client.compactSidebar.toggle()
-            }.keyboardShortcut("s", modifiers: [.control, .command])
+            }
         }
         CommandMenu(L10n.t("command.menuTitle")) {
             Button(client.running ? L10n.t("command.stopCore") : L10n.t("command.startCore")) { client.toggle() }
-                .keyboardShortcut("r").disabled(client.busy || !client.canSave)
-            Button(L10n.t("command.quickActions")) {
-                revealMain()
-                client.palette = true
-            }.keyboardShortcut("k")
+                .disabled(client.busy || !client.canSave)
             Divider()
-            ForEach(Array(Page.allCases.enumerated()), id: \.offset) { index, page in
+            ForEach(Page.allCases) { page in
                 Button(page.title) {
                     client.page = page
                     revealMain()
                 }
-                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
             }
         }
     }
@@ -306,7 +306,7 @@ private struct SettingsHeader: View {
     }
 
     private func tabs(compact: Bool) -> some View {
-        HStack(spacing: 2) {
+        ToolbarSegments {
             ForEach(SettingsTab.allCases, id: \.self) { item in
                 let selected = item == tab
                 Button {
@@ -388,19 +388,14 @@ struct Preferences: View {
     private var appearance: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                PairRow(L10n.t("settings.appearance.windowTheme")) {
-                    HStack(spacing: 2) {
-                        ForEach(Appearance.allCases, id: \.self) { item in
-                            Button {
-                                client.appearance = item
-                            } label: {
-                                Text(item.title).foregroundStyle(client.appearance == item ? Ink.label : Ink.sub)
-                                    .padding(.horizontal, 6).frame(height: 26)
-                            }.buttonStyle(LightButtonStyle(selected: client.appearance == item))
-                                .accessibilityAddTraits(client.appearance == item ? .isSelected : [])
+                Text(L10n.t("settings.appearance.windowTheme")).font(InterfaceFont.groupTitle)
+                HStack(spacing: 16) {
+                    ForEach(Appearance.allCases, id: \.self) { mode in
+                        AppearanceOption(mode: mode, selected: mode == client.appearance) {
+                            client.appearance = mode
                         }
                     }
-                }
+                }.padding(.bottom, 4)
                 Hairline()
                 ThemePicker()
                 Hairline()
@@ -417,53 +412,47 @@ struct Preferences: View {
                     }
                 }
                 Text(L10n.t("settings.language.restartNote")).font(.callout).foregroundStyle(Ink.quiet)
-            }.padding(26)
+            }.padding(22).frame(maxWidth: 680)
         }.scrollBounceBehavior(.basedOnSize)
     }
 
     @ViewBuilder private var general: some View {
         Section(L10n.t("settings.startup.section")) {
-            HStack {
-                Toggle(
-                    L10n.t("settings.startup.launchAtLogin"),
-                    isOn: Binding(
-                        get: { client.loginItem.enabled },
-                        set: { client.loginItem.setEnabled($0) }
-                    )
-                )
-                Spacer()
-                Text(client.loginItem.summary).foregroundStyle(.secondary)
-                if client.loginItem.requiresApproval {
-                    Button(L10n.t("settings.startup.approveButton")) {
-                        SMAppService.openSystemSettingsLoginItems()
-                    }
+            Toggle(isOn: Binding(get: { client.loginItem.enabled }, set: { client.loginItem.setEnabled($0) })) {
+                Text(L10n.t("settings.startup.launchAtLogin"))
+                if client.loginItem.requiresApproval { Text(client.loginItem.summary) }
+            }.help(client.loginItem.summary)
+            if client.loginItem.requiresApproval {
+                Button(L10n.t("settings.startup.approveButton")) {
+                    SMAppService.openSystemSettingsLoginItems()
                 }
             }
             if let err = client.loginItem.error {
                 Text(err).font(.callout).foregroundStyle(.orange)
             }
-            Toggle(L10n.t("settings.startup.autoStart"), isOn: $client.autoStartOnLaunch)
-            Text(L10n.t("settings.startup.autoStartNote", client.lastTakeover.title))
-                .font(.callout).foregroundStyle(.secondary)
-            Toggle(L10n.t("settings.startup.hideDock"), isOn: $client.hideDockWhenClosed)
-            Text(L10n.t("settings.startup.hideDockNote")).font(.callout).foregroundStyle(.secondary)
+            Toggle(isOn: $client.autoStartOnLaunch) {
+                Text(L10n.t("settings.startup.autoStart"))
+                Text(L10n.t("settings.startup.autoStartNote", client.lastTakeover.title)).foregroundStyle(Ink.quiet)
+            }
+            Toggle(isOn: $client.hideDockWhenClosed) {
+                Text(L10n.t("settings.startup.hideDock"))
+                Text(L10n.t("settings.startup.hideDockNote")).foregroundStyle(Ink.quiet)
+            }
         }
         Section(L10n.t("settings.menubar.section")) {
-            Toggle(L10n.t("settings.menubar.showRate"), isOn: $client.showRate)
-            Text(L10n.t("settings.menubar.showRateNote")).font(.callout).foregroundStyle(.secondary)
+            Toggle(isOn: $client.showRate) {
+                Text(L10n.t("settings.menubar.showRate"))
+                Text(L10n.t("settings.menubar.showRateNote")).foregroundStyle(Ink.quiet)
+            }
         }
     }
 
     @ViewBuilder private var network: some View {
         Section(L10n.t("page.requests")) {
-            Toggle(
-                L10n.t("settings.processLookup.title"),
-                isOn: Binding(
-                    get: { client.alwaysFindProcess },
-                    set: { client.setAlwaysFindProcess($0) }
-                )
-            ).disabled(client.busy || client.review != nil)
-            Text(L10n.t("settings.processLookup.note")).font(.callout).foregroundStyle(.secondary)
+            Toggle(isOn: Binding(get: { client.alwaysFindProcess }, set: { client.setAlwaysFindProcess($0) })) {
+                Text(L10n.t("settings.processLookup.title"))
+                Text(L10n.t("settings.processLookup.note")).foregroundStyle(Ink.quiet)
+            }.disabled(client.busy || client.review != nil)
             if let mode = client.launch?.audit.profileProcessMode {
                 Text(L10n.t("settings.processLookup.profile", mode)).font(.callout).foregroundStyle(.secondary)
             }
@@ -497,12 +486,17 @@ struct Preferences: View {
     private var updates: some View {
         @Bindable var appUpdate = client.appUpdate
         return Section(L10n.t("appUpdate.section")) {
-            LabeledContent(L10n.t("appUpdate.currentVersion")) {
-                Text(
-                    "Clashit \(appUpdate.currentVersionString) (Build \(appUpdate.buildNumber)) · \(AppUpdater.arch)"
-                )
-                .textSelection(.enabled)
-            }
+            HStack(spacing: 14) {
+                Image(nsImage: ClashitIcon.image).resizable().frame(width: 58, height: 58).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    PeakMark().frame(width: 79, height: 19)
+                    Text("\(appUpdate.currentVersionString) (Build \(appUpdate.buildNumber)) · \(AppUpdater.arch)")
+                        .monospacedDigit().textSelection(.enabled).foregroundStyle(Ink.sub)
+                        .accessibilityLabel(
+                            L10n.t("appUpdate.currentVersion") + " " + appUpdate.currentVersionString)
+                }
+                Spacer()
+            }.padding(.vertical, 6)
             Toggle(L10n.t("appUpdate.autoCheck"), isOn: $appUpdate.autoCheck)
             if let progress = appUpdate.progress {
                 HStack {
@@ -594,7 +588,6 @@ struct MainView: View {
                     .transition(.opacity).allowsHitTesting(false)
                 }
             }.animation(reduced ? nil : .easeOut(duration: 0.18), value: client.notice)
-            .sheet(isPresented: $client.palette) { CommandsPanel(client: client).themedSheet() }
             .sheet(isPresented: $client.showSubscription) { Subscription(client: client).themedSheet() }
             .sheet(item: $client.review) { profile in ProfileReview(client: client, profile: profile).themedSheet()
             }
@@ -609,7 +602,7 @@ struct MainView: View {
                 isPresented: Binding(
                     get: {
                         client.message != nil && client.ruleTarget == nil && client.composer == nil
-                            && client.review == nil && !client.showSubscription && !client.palette
+                            && client.review == nil && !client.showSubscription
                     },
                     set: { if !$0 { client.message = nil } })
             ) {
@@ -617,94 +610,5 @@ struct MainView: View {
             } message: {
                 Text(client.message ?? "")
             }
-    }
-}
-
-struct CommandsPanel: View {
-    let client: Client
-    @LocalState private var input = ""
-    @LocalState private var index = 0
-    @FocusState private var focused: Bool
-    struct Command: Identifiable {
-        var id: String { title }
-        let title: String
-        let symbol: String
-        let action: () -> Void
-        init(_ title: String, _ symbol: String, _ action: @escaping () -> Void) {
-            self.title = title
-            self.symbol = symbol
-            self.action = action
-        }
-    }
-    var commands: [Command] {
-        var actions = Page.allCases.map { page in Command(page.title, page.symbol) { client.page = page } }
-        actions += [
-            Command(
-                client.running ? L10n.t("command.stopCore") : L10n.t("command.startCore"), "power", client.toggle),
-            Command(L10n.t("command.addSubscription"), "link") { client.showSubscription = true },
-            Command(L10n.t("command.copyShellProxy"), "terminal") {
-                client.copy(
-                    "export http_proxy=http://127.0.0.1:\(client.port) https_proxy=http://127.0.0.1:\(client.port) all_proxy=socks5h://127.0.0.1:\(client.port)"
-                )
-            },
-        ]
-        if client.running {
-            actions += Mode.allCases.map { mode in
-                Command(L10n.t("command.switchMode", mode.title), "arrow.triangle.branch") { client.setMode(mode) }
-            }
-            for group in client.groups where group.type == "Selector" {
-                actions += (group.all ?? []).map { name in
-                    Command("\(group.name)  →  \(name)", "point.3.connected.trianglepath.dotted") {
-                        client.select(group.name, name)
-                    }
-                }
-            }
-        }
-        return Array(
-            actions.lazy.filter { input.isEmpty || $0.title.localizedCaseInsensitiveContains(input) }.prefix(8))
-    }
-    func execute(_ item: Command) {
-        client.palette = false
-        Task {
-            try? await Task.sleep(for: .milliseconds(180))
-            item.action()
-        }
-    }
-    var body: some View {
-        let items = commands
-        VStack(spacing: 4) {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                TextField(L10n.t("palette.searchPlaceholder"), text: $input).textFieldStyle(.plain)
-                    .focused($focused)
-                    .onSubmit { if items.indices.contains(index) { execute(items[index]) } }
-                    .onKeyPress(.downArrow) {
-                        index = min(max(items.count - 1, 0), index + 1)
-                        return .handled
-                    }
-                    .onKeyPress(.upArrow) {
-                        index = max(0, index - 1)
-                        return .handled
-                    }
-            }.font(.title3).padding(12)
-            Hairline()
-            if items.isEmpty { EmptyState(.noMatches, L10n.t("palette.empty"), compact: true) }
-            ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
-                Button {
-                    execute(item)
-                } label: {
-                    HStack {
-                        Image(systemName: item.symbol).frame(width: 24)
-                        Text(item.title)
-                        Spacer()
-                        if index == offset { Image(systemName: "return") }
-                    }.padding(9).softSelection(index == offset, radius: 8)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-            }
-        }.padding(10).frame(width: 490)
-            .onAppear { focused = true }
-            .onChange(of: input) { index = 0 }
-            .onExitCommand { client.palette = false }
     }
 }
