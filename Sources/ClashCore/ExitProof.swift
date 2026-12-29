@@ -169,9 +169,17 @@ public enum ExitProof {
         guard let c = matches[local], let node = c.chains?.first else {
             throw Problem(L10n.t("error.exit.notCaptured", path.title))
         }
-        let kind = proxies[node]?.type.lowercased() ?? ""
         if requireProxy {
-            guard !kind.isEmpty, proxies[node]?.all == nil,
+            // /proxies omits provider members. Query the running kernel only
+            // when the observed terminal node is not a top-level proxy.
+            var terminal = proxies[node]
+            if terminal == nil {
+                let providers = try await item.api.providers(.proxies)
+                let matches = providers.flatMap { $0.proxies ?? [] }.filter { $0.name == node }
+                if matches.count == 1 { terminal = matches[0] }
+            }
+            let kind = terminal?.type.lowercased() ?? ""
+            guard !kind.isEmpty, terminal?.all == nil,
                 !["direct", "reject", "rejectdrop", "pass", "compatible"].contains(kind)
             else {
                 throw Problem(L10n.t("error.exit.notViaProxy", path.title))
@@ -188,6 +196,9 @@ public enum ExitProof {
         if let peer = item.audit.serverPeers[node], destinations.isEmpty {
             let transport = peer.udp ? "UDP" : "TCP"
             throw Problem(L10n.t("error.exit.fakeIPNoDial", transport))
+        }
+        if let expected = item.audit.mappedPeers[node], expected.isDisjoint(with:destinations) {
+            throw Problem(L10n.t("listener.error.peerMismatch"))
         }
         return Sample(node: node, rule: c.rule, destinations: destinations)
     }

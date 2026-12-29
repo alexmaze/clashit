@@ -142,6 +142,7 @@ public struct OfflineProfile: Sendable {
         public let type: String
         public let members: [String]
         public let providers: [String]
+        public let hidden: Bool
     }
     public let groups: [Group]
     public let servers: [String: String]
@@ -154,7 +155,7 @@ public struct OfflineProfile: Sendable {
     public let providerNames: [String]
     public let ruleProviders: [String]
     public init(_ profile: Profile) throws {
-        let root = try Configuration.parsed(profile.yaml)
+        let root = try Configuration.effectiveRoot(profile)
         func values(_ node: Node?) -> [String] { node?.sequence?.compactMap(\.string) ?? [] }
         let providers = root["proxy-providers"]?.mapping?.compactMap(\.key.string) ?? []
         providerNames = providers
@@ -170,7 +171,8 @@ public struct OfflineProfile: Sendable {
             return Group(
                 name: name, type: node["type"]?.string ?? L10n.t("offline.groupType.default"),
                 members: values(node["proxies"]),
-                providers: all || node["include-all-providers"]?.bool == true ? providers : values(node["use"]))
+                providers: all || node["include-all-providers"]?.bool == true ? providers : values(node["use"]),
+                hidden: node["hidden"]?.bool == true)
         }
         priorityCount = profile.overrides?.count ?? 0
         rules = (profile.overrides ?? []) + values(root["rules"])

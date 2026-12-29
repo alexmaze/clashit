@@ -280,6 +280,11 @@ public enum Engine {
         else {
             throw Problem(L10n.t("error.engine.directoryRedirected"))
         }
+        if let template = profile.template {
+            for key in template.feeds where !template.disabled.contains(key) {
+                try template.packs[key]?.install(in:home)
+            }
+        }
         let file = home.appendingPathComponent("runtime-\(UUID().uuidString).yaml")
         guard
             FileManager.default.createFile(

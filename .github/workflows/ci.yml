@@ -50,7 +50,7 @@ jobs:
       - name: Verify packaged offline startup
         env:
           CLASHIT_TEST_APP: ${{ github.workspace }}/dist/Clashit.app
-        run: swift test --filter kernelPackagedOfflineStartup
+        run: swift test --filter 'kernelPackagedOfflineStartup|templateMihomoPreflight|templateLoopbackRoutes'
 
       - name: Package CI preview zip
         if: github.event_name != 'pull_request'

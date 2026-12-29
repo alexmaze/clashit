@@ -63,7 +63,8 @@ public enum SubscriptionLoader {
     }
 
     private static func cleanName(_ raw: String) -> String? {
-        let leaf = raw.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)?
+        let leaf =
+            raw.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .filter { !$0.isNewline && $0 != "\0" } ?? ""
         guard !leaf.isEmpty, leaf != ".", leaf != ".." else { return nil }
@@ -117,7 +118,9 @@ public enum SubscriptionLoader {
         let source = try validatedBody(content, mimeType: http.mimeType)
         let suggestedName = filename(from: http.value(forHTTPHeaderField: "Content-Disposition")) ?? host
         var profile = old ?? Profile(name: suggestedName, subscription: url, yaml: source)
-        if old == nil, let interval = refreshInterval(from: http.value(forHTTPHeaderField: "profile-update-interval")) {
+        if old == nil,
+            let interval = refreshInterval(from: http.value(forHTTPHeaderField: "profile-update-interval"))
+        {
             profile.refreshHours = interval
         }
         profile.subscription = url
@@ -203,7 +206,22 @@ public struct ProfileStore {
         if FileManager.default.fileExists(atPath: archive.path) {
             let box = try AES.GCM.SealedBox(combined: Data(contentsOf: archive))
             let plaintext = try AES.GCM.open(box, using: key(false))
-            return try JSONDecoder().decode(ProfileLibrary.self, from: plaintext)
+            var result = try ProfileLibrary.openArchive(plaintext)
+            if result.schemaVersion == nil {
+                let backup = directory.appendingPathComponent("library-before-templates.sealed")
+                let original = try Data(contentsOf: archive)
+                if !FileManager.default.fileExists(atPath: backup.path) {
+                    try original.write(to: backup, options: .atomic)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+                }
+                guard try Data(contentsOf: backup) == original else {
+                    throw Problem(L10n.t("error.profile.verifyLibraryFailed"))
+                }
+                result.schemaVersion = 2
+                try saveLibrary(result)
+            }
+            guard result.schemaVersion == 2 else { throw Problem(L10n.t("error.profile.libraryUnreadable")) }
+            return result
         }
         var result = ProfileLibrary()
         var migratedLegacyPlaintext = false
@@ -226,7 +244,7 @@ public struct ProfileStore {
         let fm = FileManager.default
         try Engine.directory(directory)
         let secret = try key(!fm.fileExists(atPath: archive.path) && !fm.fileExists(atPath: vault.path))
-        let source = try JSONEncoder().encode(state)
+        let source = try state.archiveData()
         guard let data = try AES.GCM.seal(source, using: secret).combined else {
             throw Problem(L10n.t("error.profile.encryptLibraryFailed"))
         }
@@ -239,7 +257,8 @@ public struct ProfileStore {
         try handle.synchronize()
         try handle.close()
         let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
-        guard try AES.GCM.open(box, using: secret) == source,
+        let plaintext = try AES.GCM.open(box, using: secret)
+        guard plaintext == source, try ProfileLibrary.openArchive(plaintext) == state,
             rename(url.path, archive.path) == 0
         else { throw Problem(L10n.t("error.profile.verifyLibraryFailed")) }
     }

@@ -50,6 +50,7 @@ public struct ConfigurationAudit: Sendable {
     var resolvers: [ResolverEndpoint] = []
     var fakeRange: String?
     var serverPeers: [String: PeerExpectation] = [:]
+    var mappedPeers: [String: Set<String>] = [:]
     public var externalResolvers: [String] { resolvers.map { $0.host + ":" + String($0.port) } }
     public internal(set) var nodeUsesListener = false
     public internal(set) var dynamicResources = false
@@ -83,7 +84,7 @@ extension Configuration {
         try requireOriginal(root)
     }
 
-    private static func requireOriginal(_ root: Node) throws {
+    static func requireOriginal(_ root: Node) throws {
         if root["secret"]?.string.flatMap(UUID.init(uuidString:)) != nil,
             root["external-controller"]?.string?.hasPrefix("127.0.0.1:") == true,
             root["mixed-port"] != nil, root["profile"]?["store-selected"]?.bool == true,
@@ -162,8 +163,8 @@ extension Configuration {
 
     public static func changes(_ profile: Profile, comparedTo previous: Profile?) throws -> [String] {
         guard let previous else { return [] }
-        let old = try parsed(previous.yaml)
-        let new = try parsed(profile.yaml)
+        let old = try effectiveRoot(previous)
+        let new = try effectiveRoot(profile)
         let fields = Set(
             (old.mapping?.compactMap(\.key.string) ?? []) + (new.mapping?.compactMap(\.key.string) ?? []))
         var result = fields.sorted().compactMap { key -> String? in
@@ -213,9 +214,11 @@ extension Configuration {
         else {
             throw Problem(L10n.t("error.yaml.invalidPorts"))
         }
-        let root = try parsed(profile.yaml)
-        try requireOriginal(root)
+        let root = try effectiveRoot(profile)
         var audit = ConfigurationAudit()
+        if let template = profile.template {
+            audit.note(template.title, .user, L10n.t("template.hostCount", root["hosts"]?.mapping?.count ?? 0))
+        }
         var pairs = [(Node, Node)]()
         var cacheFiles = Set<String>()
         let owners = [
@@ -230,7 +233,8 @@ extension Configuration {
         ]
         for (key, original) in root.mapping! {
             guard let name = key.string else { throw Problem(L10n.t("error.yaml.invalidField")) }
-            let safeName = passThrough.contains(name) || owners.contains(name) ? name : L10n.t("common.unknownField")
+            let safeName =
+                passThrough.contains(name) || owners.contains(name) ? name : L10n.t("common.unknownField")
             audit.sourceRows.append(.init(key: safeName, kind: .original, detail: sourceSummary(name, original)))
             var value = original
             if owners.contains(name) {
@@ -273,6 +277,7 @@ extension Configuration {
                 guard let providers = value.mapping else { throw Problem(L10n.t("error.yaml.invalidProviders")) }
                 for (_, provider) in providers {
                     if provider["type"]?.string == "file" {
+                        if profile.template != nil && name == "rule-providers" { continue }
                         audit.note(name, .conflict, L10n.t("audit.conflict.providerFile"))
                     } else if provider["type"]?.string != "inline" {
                         audit.dynamicResources = true
@@ -282,7 +287,8 @@ extension Configuration {
                         let parts = path.split(separator: "/")
                         let canonical = parts.filter { $0 != "." }.joined(separator: "/").lowercased()
                         let leaf = parts.last?.lowercased()
-                        if canonical.isEmpty || !cacheFiles.insert(canonical).inserted || path.hasPrefix("/")
+                        if (profile.template != nil && canonical.hasPrefix("clashit-rules-")) || canonical.isEmpty
+                            || !cacheFiles.insert(canonical).inserted || path.hasPrefix("/")
                             || path.contains("\\") || parts.contains("..") || path.hasPrefix("~")
                             || leaf == "cache.db" || leaf?.hasPrefix("runtime-") == true
                         {
@@ -301,6 +307,17 @@ extension Configuration {
                 name, .original,
                 size.map { L10n.t("count.fromSourceItems", $0) } ?? L10n.t("audit.original.preserved"))
         }
+        if profile.template != nil {
+            let source = try parsed(profile.yaml)
+            audit.sourceRows =
+                source.mapping?.map { k, v in
+                    let name =
+                        k.string.flatMap { passThrough.contains($0) || owners.contains($0) ? $0 : nil }
+                        ?? L10n.t("common.unknownField")
+                    return ConfigFinding(key: name, kind: .original, detail: sourceSummary(name, v))
+                } ?? []
+            audit.inspectNodeMappings(root)
+        }
         if let mode = root["find-process-mode"] {
             audit.profileProcessMode = sourceSummary("find-process-mode", mode)
         } else if alwaysFindProcess {
@@ -318,7 +335,9 @@ extension Configuration {
             pairs += [(Node("log-level"), Node("info")), (Node("tun"), tun)]
             audit.note(
                 "tun", .managed,
-                L10n.t("audit.managed.tunSummary", usesResolver ? L10n.t("common.enabled") : L10n.t("common.disabled")))
+                L10n.t(
+                    "audit.managed.tunSummary", usesResolver ? L10n.t("common.enabled") : L10n.t("common.disabled"))
+            )
         }
         if let rules = profile.overrides, !rules.isEmpty {
             guard root["rules"] == nil || root["rules"]?.sequence != nil else {

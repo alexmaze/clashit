@@ -4,6 +4,17 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-29
+
+### Added
+- Choose full configuration or custom rules per subscription. Custom rules keep the subscription's nodes and supported providers while a shared template supplies groups, routing and DNS. Mihomo refreshes remote node providers.
+- Create a personal copy of the balanced template, edit it visually and review a redacted YAML preview. Save exceptions to one subscription or share rules across subscriptions.
+- Use built-in offline rules and optional community rule updates. Roll back a template for one subscription without changing the others.
+
+### Changed
+- Browse one proxy group at a time. Two to six groups use tabs when they fit. Larger sets and narrow windows use a sidebar. The overview, search and latency tests still cover multiple groups.
+- Existing subscriptions keep their full configuration. Clashit saves an encrypted copy of the profile library before migration and remembers selections separately for each mode and template.
+
 ## [0.7.3] - 2026-12-29
 
 ### Added

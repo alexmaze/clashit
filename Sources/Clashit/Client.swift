@@ -303,6 +303,8 @@ struct LogEntry: Identifiable {
             resetTests()
         }
     }
+    var editingTemplates = false
+    var refreshingTemplate: UUID?
     var review: Profile?
     var recoveryProblem: String?
     var hasUnselectedProfiles: Bool { library.current == nil && (!profiles.isEmpty || !library.pending.isEmpty) }
@@ -312,7 +314,7 @@ struct LogEntry: Identifiable {
         offline = nil
         Task {
             let result = await Task.detached { try? OfflineProfile(source) }.value
-            if active.id == source.id, active.yaml == source.yaml, active.overrides == source.overrides {
+            if active.id == source.id, active.yaml == source.yaml, active == source {
                 offline = result
                 previewLoading = false
             }
@@ -417,6 +419,7 @@ struct LogEntry: Identifiable {
                 guard let self else { return }
                 self.history.prune()
                 self.checkSubscriptions()
+                if backgroundUpdates { self.checkRulePacks() }
                 if backgroundUpdates {
                     self.checkKernel()
                     self.appUpdate.check()
@@ -536,6 +539,18 @@ struct LogEntry: Identifiable {
                     try await item.api.changeMode(preferred)
                     try await synchronize(item)
                 }
+            }
+            if trialProfile == nil {
+                let choices = library.remembered(active)
+                for (group, choice) in choices
+                where proxies[group]?.type == "Selector" && proxies[group]?.now != choice {
+                    guard proxies[group]?.all?.contains(choice) == true else {
+                        if group == "GLOBAL" && mode != .global { continue }
+                        throw Problem(L10n.t("activation.error.nodeMissingFromGroup"))
+                    }
+                    try await item.api.select(group: group, name: choice)
+                }
+                if !choices.isEmpty { try await synchronize(item) }
             }
             started = Date()
             ledger = Ledger()
@@ -779,6 +794,13 @@ struct LogEntry: Identifiable {
                 try await refresh(item)
                 guard launch?.process === item.process else { return }
                 guard proxies[group]?.now == name else { throw Problem(L10n.t("common.operationFailed")) }
+                if !builtIn && library.trial == nil {
+                    var db = library
+                    var choices = db.remembered(active)
+                    choices[group] = name
+                    db.remember(choices, for: active)
+                    try persist(db)
+                }
                 resolve(.selection(group))
                 toast("\(group)  →  \(name)")
             } catch {

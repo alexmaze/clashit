@@ -380,6 +380,29 @@ func previewAppearance() async throws {
         try await save(
             MenuContent(client: client).environment(\.locale, Localization.shared.locale),
             "Menu-live.png", NSSize(width: 396, height: 340), night: true)
+
+        let original = client.proxies
+        let key = NodeDestination.key(for: client.active)
+        defer {
+            client.proxies = original
+            layoutDefaults.removeObject(forKey: key)
+            layoutDefaults.set(NodeLayout.grid.rawValue, forKey: "nodeLayout")
+        }
+        for title in ["AI 服务", "开发服务", "流媒体", "Telegram", "Apple", "Microsoft", "广告拦截", "兜底分流"] {
+            let choice = ["Apple", "Microsoft"].contains(title) ? "DIRECT" : title == "广告拦截" ? "REJECT" : group
+            let data = try JSONSerialization.data(withJSONObject: [
+                "name": title, "type": "Selector", "now": choice, "all": [choice] + names,
+            ])
+            client.proxies[title] = try JSONDecoder().decode(Proxy.self, from: data)
+        }
+        layoutDefaults.set(NodeDestination.group(group).preference, forKey: key)
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Group-sidebar.png", NSSize(width: 900, height: 622), night: false)
+        layoutDefaults.set(NodeDestination.overview.preference, forKey: key)
+        try await save(
+            AlpineWindow(client: client).environment(\.locale, Localization.shared.locale),
+            "Group-overview.png", size, night: true)
     }
     try await Localization.shared.withMainLanguage(.en) {
         client.page = .home

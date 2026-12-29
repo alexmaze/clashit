@@ -44,6 +44,7 @@ struct PendingVersions: View {
                             Symbol(item.needsSource ? "arrow.down.doc" : "doc.text.magnifyingglass", 34)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(p.displayName).font(InterfaceFont.groupTitle).lineLimit(1)
+                                Text(p.template?.title ?? L10n.t("template.full")).font(.callout).lineLimit(1)
                                 Text(item.reason ?? L10n.t("pending.awaitingReview", L10n.date(item.received)))
                                     .font(.callout)
                                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -92,7 +93,12 @@ struct PendingVersions: View {
 
 struct ProfileReview: View {
     let client: Client
-    let profile: Profile
+    @LocalState private var profile: Profile
+    @LocalState private var configuring = false
+    init(client: Client, profile: Profile) {
+        self.client = client
+        _profile = LocalState(initialValue: profile)
+    }
     @Environment(\.dismiss) private var dismiss
     @LocalState private var tab = 1
     @LocalState private var audit: ConfigurationAudit?
@@ -102,10 +108,15 @@ struct ProfileReview: View {
     @LocalState private var mode: Mode = .rule
     @LocalState private var nodes = [String]()
     @LocalState private var node = ""
+    @LocalState private var missing = [String: [String]]()
+    @LocalState private var replacements = [String: String]()
+    @LocalState private var reset = false
+    @LocalState private var remote = false
     @LocalState private var confirmRevoke = false
     private var old: Profile? { client.profiles.first { $0.id == profile.id } }
     private var ready: Bool {
         guard let audit, !audit.blocked, !client.busy else { return false }
+        guard reset || missing.keys.allSatisfy({ replacements[$0]?.isEmpty == false }) else { return false }
         return (!audit.needsConsent || consent) && !(mode == .global && !nodes.isEmpty && node.isEmpty)
     }
     private func load() async {
@@ -117,22 +128,38 @@ struct ProfileReview: View {
         let alwaysFindProcess = client.alwaysFindProcess
         let p = profile
         do {
-            let (plan, diff, names) = try await Task.detached(priority: .userInitiated) {
+            let (plan, diff, snapshot) = try await Task.detached(priority: .userInitiated) {
                 let result = try Configuration.audit(
                     p, port: port, tunnel: tun, alwaysFindProcess: alwaysFindProcess)
                 let diff = try Configuration.changes(p, comparedTo: previous)
-                let names = try OfflineProfile(p).servers.keys.sorted()
-                return (result, diff, names)
+                return (result, diff, try OfflineProfile(p))
             }.value
+            guard !Task.isCancelled, profile == p else { return }
+            let names = snapshot.servers.keys.sorted()
+            let saved =
+                client.library.history.contains(where: { $0.revision == p.revision })
+                ? prior?.selections ?? [:] : client.library.remembered(p)
+            missing = [:]
+            replacements = [:]
+            reset = false
+            remote = !snapshot.providerNames.isEmpty && !saved.isEmpty
+            for group in snapshot.groups where group.type == "select" && group.providers.isEmpty {
+                if let choice = saved[group.name], !group.members.contains(choice) {
+                    missing[group.name] = group.members
+                }
+            }
             changes = diff
             nodes = names
-            if p.id == client.active.id, names.contains(client.outlet.destination) {
+            if p.selectionKey == client.active.selectionKey, names.contains(client.outlet.destination) {
                 node = client.outlet.destination
-            } else if let saved = prior?.selections?["GLOBAL"], names.contains(saved) {
+            } else if let saved = client.library.remembered(p)["GLOBAL"], names.contains(saved) {
                 node = saved
             }
             audit = plan
-        } catch { issue = (error as? Problem)?.message ?? L10n.t("review.parseFailed") }
+        } catch {
+            if Task.isCancelled { return }
+            issue = (error as? Problem)?.message ?? L10n.t("review.parseFailed")
+        }
     }
 
     var body: some View {
@@ -159,6 +186,11 @@ struct ProfileReview: View {
                     .foregroundStyle(audit.blocked || audit.needsConsent ? Color.orange : Ink.blue)
                 }
             }
+            HStack {
+                Button(L10n.t("template.mode")) { configuring = true }
+                Text(profile.template?.title ?? L10n.t("template.full")).lineLimit(1)
+                if profile.inheritHosts == true { Text(L10n.t("template.inherit")).foregroundStyle(.orange) }
+            }
             Picker(L10n.t("review.stage.label"), selection: $tab) {
                 Text(L10n.t("review.stage.source")).tag(0)
                 Text(L10n.t("review.stage.effective")).tag(1)
@@ -166,6 +198,22 @@ struct ProfileReview: View {
             }.pickerStyle(.segmented).labelsHidden()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !missing.isEmpty || remote {
+                        if !missing.isEmpty { Text(L10n.t("template.missing")).foregroundStyle(.orange) }
+                        Toggle(L10n.t("template.reset"), isOn: $reset)
+                        if !reset {
+                            ForEach(missing.keys.sorted(), id: \.self) { group in
+                                Picker(
+                                    group,
+                                    selection: Binding(
+                                        get: { replacements[group] ?? "" }, set: { replacements[group] = $0 })
+                                ) {
+                                    Text(L10n.t("review.exit.chooseNode")).tag("")
+                                    ForEach(missing[group] ?? [], id: \.self) { Text($0).tag($0) }
+                                }
+                            }
+                        }
+                    }
                     if let issue {
                         Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     } else if let audit {
@@ -178,7 +226,9 @@ struct ProfileReview: View {
                             }
                             if tab == 1 {
                                 Text(L10n.t("review.effectiveNote")).foregroundStyle(.secondary)
-                                if let prior = old?.dnsAuthorization, prior != audit.listener {
+                                if profile.template == nil, let prior = old?.dnsAuthorization,
+                                    prior != audit.listener
+                                {
                                     Text(L10n.t("review.staleDNSNote", prior.address)).foregroundStyle(.orange)
                                 }
                             }
@@ -236,10 +286,24 @@ struct ProfileReview: View {
                 Button(client.running ? L10n.t("review.applyNow") : L10n.t("review.startAndVerify")) {
                     client.apply(
                         profile, consent: consent ? audit?.listener : nil, mode: mode,
-                        globalNode: mode == .global && !node.isEmpty ? node : nil)
+                        globalNode: mode == .global && !node.isEmpty ? node : nil, replacements: replacements,
+                        reset: reset)
                 }.buttonStyle(.borderedProminent).disabled(!ready)
             }.controlSize(.large)
-        }.padding(22).frame(width: 660, height: 620).task { await load() }
+        }.padding(22).frame(width: 660, height: 620).task(id: profile.revision) { await load() }
+            .sheet(isPresented: $configuring) {
+                ProfileModeSheet(client: client, source: profile) { candidate in
+                    if candidate.revision != profile.revision {
+                        issue = nil
+                        audit = nil
+                        consent = false
+                        node = ""
+                        changes = []
+                        profile = candidate
+                        client.review = candidate
+                    }
+                }.themedSheet()
+            }
             .alert(L10n.t("review.revokeAlert.title"), isPresented: $confirmRevoke) {
                 Button(L10n.t("review.revokeAlert.action"), role: .destructive) { client.revoke(profile) }
                 Button(L10n.t("common.cancel"), role: .cancel) {}

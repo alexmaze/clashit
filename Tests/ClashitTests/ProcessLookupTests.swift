@@ -37,8 +37,14 @@ func processLookupChangesLiveAndPersists() async throws {
     func checkConnection(_ api: Controller, port: Int, identified: Bool) async throws {
         _ = try await Loopback.run(port: port, rounds: 1) { flow in
             // Inspect raw metadata before the app attributes its own loopback probe.
-            let snapshot = try? await api.statistics()
-            let connection = snapshot?.connections?.first { $0.metadata.sourcePort == String(flow.source) }
+            // The local accept can complete before the controller publishes the flow.
+            var connection: Statistics.Connection?
+            for attempt in 0..<10 {
+                let snapshot = try? await api.statistics()
+                connection = snapshot?.connections?.first { $0.metadata.sourcePort == String(flow.source) }
+                if connection != nil || attempt == 9 { break }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
             #expect(connection != nil)
             #expect((connection?.metadata.process?.isEmpty == false) == identified)
         }

@@ -122,7 +122,7 @@ extension Client {
     func startRequested() async throws {
         guard kernel.managed, kernel.state.pending != nil, !hasUnselectedProfiles else {
             try await kernel.recoverInvalidDownload()
-            return try await start()
+            return try await startFollowingTemplate()
         }
         try await applyPendingKernel()
     }

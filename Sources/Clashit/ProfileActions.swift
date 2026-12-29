@@ -102,11 +102,19 @@ extension Client {
         }
     }
 
-    func activate(_ profile: Profile) {
+    func activate(_ profile: Profile, retry: Bool = false) {
         guard !busy, let revision = profile.revision else { return }
         do {
             page = .profiles
-            review = try library.proposed(revision)
+            if profiles.contains(profile), library.following(profile, retry: retry) != profile {
+                var db = library
+                let target = library.following(profile, retry: retry)
+                let staged = try db.stageUpdate(target)
+                try persist(db)
+                review = try library.proposed(staged ?? revision)
+            } else {
+                review = try library.proposed(revision)
+            }
         } catch { report(error) }
     }
 

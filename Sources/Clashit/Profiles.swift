@@ -5,6 +5,8 @@ import SwiftUI
 
 struct Profiles: View {
     let client: Client
+    @LocalState private var templates = false
+    @LocalState private var configuring: Profile?
     @LocalState private var toDelete: Profile?
     @LocalState private var toRename: Profile?
     @LocalState private var renameInput = ""
@@ -18,6 +20,7 @@ struct Profiles: View {
                     Label(L10n.t("profiles.libraryTitle"), systemImage: "lock.shield.fill").font(
                         InterfaceFont.sectionTitle)
                     Spacer()
+                    Button(L10n.t("template.library"), systemImage: "square.stack.3d.up") { templates = true }
                     Button(L10n.t("profiles.importFile"), systemImage: "folder", action: client.chooseFile)
                     Button(L10n.t("command.addSubscription"), systemImage: "link") {
                         client.showSubscription = true
@@ -85,7 +88,10 @@ struct Profiles: View {
                                     if !older.isEmpty {
                                         Menu(L10n.t("profiles.menu.history")) {
                                             ForEach(older, id: \.revision) { item in
-                                                Button(L10n.date(item.updated)) { client.activate(item) }
+                                                Button(
+                                                    (item.template?.title ?? L10n.t("template.full")) + " · "
+                                                        + L10n.date(item.updated)
+                                                ) { client.activate(item) }
                                             }
                                         }
                                     }
@@ -123,6 +129,25 @@ struct Profiles: View {
                             }
                             if client.library.full(profile.id) {
                                 Text(L10n.t("profiles.pendingFullWarning")).foregroundStyle(.orange)
+                            }
+                            HStack {
+                                Button(L10n.t("template.mode")) { configuring = profile }
+                                Text(profile.template?.title ?? L10n.t("template.full")).lineLimit(1)
+                                if profile.inheritHosts == true {
+                                    Image(systemName: "checkmark.shield").help(L10n.t("template.inherit"))
+                                }
+                                Spacer()
+                                if let version = client.library.latestVersion(profile),
+                                    version != profile.template?.version
+                                {
+                                    Button(
+                                        L10n.t(
+                                            client.library.isSkipped(profile)
+                                                ? "template.skip" : "template.pending", version)
+                                    ) {
+                                        client.activate(profile, retry: true)
+                                    }
+                                }
                             }
                             if profile.subscription != nil {
                                 if let attempted = client.library.attempts[profile.id] {
@@ -179,6 +204,10 @@ struct Profiles: View {
             Button(L10n.t("common.cancel"), role: .cancel) {}
         } message: { _ in
             Text(L10n.t("profiles.deleteAlert.message"))
+        }
+        .sheet(isPresented: $templates) { TemplateLibraryView(client: client).themedSheet() }
+        .sheet(item: $configuring) { source in
+            ProfileModeSheet(client: client, source: source) { client.review = $0 }.themedSheet()
         }
         .sheet(item: $toRename) { item in
             VStack(alignment: .leading, spacing: 16) {
@@ -291,6 +320,7 @@ struct RuleEditor: View {
     @LocalState private var input = ""
     @LocalState private var policy = "DIRECT"
     @LocalState private var noResolve = true
+    @LocalState private var shared = true
     @Environment(\.dismiss) var dismiss
     init(client: Client, initial: String) {
         self.client = client
@@ -351,6 +381,18 @@ struct RuleEditor: View {
                 }
             }
             Text(rule).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+            if let template = client.active.template {
+                Picker(L10n.t("template.source"), selection: $shared) {
+                    Text(client.library.suggested(for: client.active).title).tag(true)
+                    Text(L10n.t("template.only", client.active.displayName)).tag(false)
+                }
+                if shared {
+                    Text(
+                        L10n.t("template.linked") + " · "
+                            + L10n.listJoin(client.library.linked(template.id).map(\.displayName))
+                    ).lineLimit(3)
+                }
+            }
             Text(L10n.t("ruleEditor.note")).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true)
             if let message = client.message { Text(message).foregroundStyle(.red) }
@@ -362,6 +404,10 @@ struct RuleEditor: View {
                 }.keyboardShortcut(.cancelAction)
                 Button(L10n.t("editor.saveAndReview")) {
                     client.message = nil
+                    if shared && client.active.template != nil {
+                        client.addSharedRule(rule)
+                        return
+                    }
                     client.editRules([rule] + (client.active.overrides ?? []).filter { $0 != rule })
                 }.keyboardShortcut(.defaultAction)
                     .disabled(!validPayload(payload))

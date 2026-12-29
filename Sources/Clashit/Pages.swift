@@ -72,79 +72,19 @@ struct NodeLayoutPicker: View {
 struct Nodes: View {
     @AppStorage("nodeLayout") private var layout = NodeLayout.list
     let client: Client
-    private var query: String { client.filter }
-    @LocalState private var byDelay = false
-    @LocalState private var collapsed: Set<String> = []
-    @LocalState private var groupFilter = ""
     var body: some View {
-        if !client.running {
+        if client.running {
+            let groups = NodeGroup.live(
+                client.groups, template: client.active.template, global: client.mode == .global)
+            NodeBrowser(client: client, groups: groups, layout: $layout)
+                .id(client.active.selectionKey)
+        } else {
             OfflineView(client: client, rules: false)
-        } else {
-            let groups = NodeGroup.sections(
-                client.groups, groupFilter: groupFilter, query: query, delays: byDelay ? client.rankingDelays : nil)
-            VStack(spacing: 0) {
-                HStack {
-                    ChoiceMenu(title: groupFilter.isEmpty ? L10n.t("proxies.filter.allGroups") : groupFilter) {
-                        Picker(L10n.t("proxies.filter.group"), selection: $groupFilter) {
-                            Text(L10n.t("proxies.filter.allGroups")).tag("")
-                            ForEach(client.groups) { group in Text(group.name).tag(group.name) }
-                        }.pickerStyle(.inline)
-                    }.frame(minWidth: 75, maxWidth: 180, alignment: .leading)
-                    Spacer(minLength: 0)
-                    NodeLayoutPicker(layout: $layout)
-                    ProviderButton(client: client, kind: .proxies)
-                    Picker(L10n.t("proxies.sort.label"), selection: $byDelay) {
-                        Text(L10n.t("proxies.sort.default")).tag(false)
-                        Text(L10n.t("proxies.sort.latency")).tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 145)
-                    BatchButton(client: client, groups: groups)
-                }.buttonStyle(LightButtonStyle()).padding(.horizontal, 20).padding(.vertical, 12)
-                NodeWarning(client: client)
-                Hairline()
-                NodeTable(client: client, groups: groups, layout: layout, collapsed: $collapsed)
-                    .overlay {
-                        if groups.isEmpty {
-                            if !query.isEmpty {
-                                EmptyState(.noMatches, L10n.t("empty.search", query))
-                            } else if !groupFilter.isEmpty {
-                                EmptyState(.noMatches, L10n.t("proxies.empty.filtered"))
-                            } else {
-                                EmptyState(
-                                    .feature(Page.nodes.symbol), L10n.t("proxies.empty"),
-                                    note: L10n.t("proxies.empty.note"))
-                            }
-                        }
-                    }
-            }
-            .onChange(of: client.active.id) {
-                groupFilter = ""
-                collapsed = []
-            }
-            .onChange(of: client.active.revision) {
-                if !groupFilter.isEmpty && !client.groups.contains(where: { $0.name == groupFilter }) {
-                    groupFilter = ""
-                }
-            }
         }
     }
 }
 
-private struct BatchButton: View {
-    let client: Client
-    let groups: [NodeGroup]
-    var body: some View {
-        if client.batch != nil {
-            Button(L10n.t("proxies.cancelTest", client.testing.count)) { client.cancelBatch() }
-        } else {
-            Button(L10n.t("proxies.testAll"), systemImage: "speedometer") {
-                client.benchmark(groups.flatMap(\.names))
-            }.disabled(groups.isEmpty || client.busy)
-                .help(L10n.t("proxies.testAllHelp"))
-        }
-    }
-}
-
-private struct NodeWarning: View {
+struct NodeWarning: View {
     let client: Client
     var body: some View {
         if client.dnsFailureHost != nil || !client.failures.isEmpty {
@@ -157,56 +97,6 @@ private struct NodeWarning: View {
                 Spacer()
                 Button(L10n.t("page.diagnostics")) { client.page = .tools }
             }.foregroundStyle(.orange).padding(.horizontal, 20).padding(.bottom, 10)
-        }
-    }
-}
-
-struct NodeGroupHeader: View {
-    let client: Client
-    let group: NodeGroup
-    @Binding var collapsed: Set<String>
-    var body: some View {
-        HStack(spacing: 9) {
-            Button {
-                if collapsed.contains(group.name) {
-                    collapsed.remove(group.name)
-                } else {
-                    collapsed.insert(group.name)
-                }
-            } label: {
-                Image(
-                    systemName: collapsed.contains(group.name)
-                        ? "chevron.right" : "chevron.down"
-                )
-                .frame(width: 14)
-                Text(group.name).font(InterfaceFont.groupTitle).lineLimit(1).truncationMode(
-                    .middle
-                ).help(
-                    group.name)
-            }.buttonStyle(.plain)
-            Text(group.type == "Selector" ? L10n.t("proxies.group.manual") : group.type)
-                .foregroundStyle(Ink.quiet).font(.caption)
-            Text(String(group.names.count)).font(.caption.monospacedDigit()).foregroundStyle(
-                Ink.quiet)
-            Spacer()
-            if client.switchingGroups.contains(group.name) {
-                ProgressView().controlSize(.small)
-            }
-            if client.unconfirmedGroups.contains(group.name) {
-                Text(L10n.t("overview.lastKnown")).font(.caption).foregroundStyle(.orange)
-            }
-            if let now = client.proxies[group.name]?.now {
-                Text(now).lineLimit(1).truncationMode(.middle).foregroundStyle(Ink.sub).help(
-                    now)
-            }
-            Button {
-                client.benchmark(group.names)
-            } label: {
-                Image(systemName: "speedometer")
-            }.buttonStyle(LightButtonStyle())
-                .disabled(client.batch != nil || client.busy)
-                .help(L10n.t("proxies.group.testHelp", group.name))
-                .accessibilityLabel(L10n.t("proxies.group.testAccessibility", group.name))
         }
     }
 }

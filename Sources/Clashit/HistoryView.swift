@@ -166,36 +166,22 @@ struct OfflineView: View {
                     PowerButton(client: client).buttonStyle(.borderedProminent).tint(Ink.active)
                 }.padding(.horizontal, 20).padding(.vertical, 13)
                 Hairline()
-                let query = client.filter
-                let indices = data.rules.indices.filter {
-                    query.isEmpty || data.rules[$0].localizedCaseInsensitiveContains(query)
-                }
-                let matchingServers = data.servers.keys.sorted().filter {
-                    query.isEmpty || $0.localizedCaseInsensitiveContains(query)
-                }
-                let matchingProviders = data.providerNames.filter {
-                    query.isEmpty || $0.localizedCaseInsensitiveContains(query)
-                }
-                let groups = data.groups.filter { g in
-                    query.isEmpty
-                        || ([g.name] + g.members + g.providers).contains {
-                            $0.localizedCaseInsensitiveContains(query)
-                        }
-                }
-                if rules ? indices.isEmpty : groups.isEmpty && matchingProviders.isEmpty && matchingServers.isEmpty
-                {
-                    if !query.isEmpty {
-                        EmptyState(.noMatches, L10n.t("empty.search", query))
-                    } else {
-                        EmptyState(
-                            .feature(rules ? Page.rules.symbol : Page.nodes.symbol),
-                            rules ? L10n.t("offline.emptyRules") : L10n.t("offline.emptyGroups"),
-                            note: L10n.t("offline.emptyNote"))
+                if rules {
+                    let query = client.filter
+                    let indices = data.rules.indices.filter {
+                        query.isEmpty || data.rules[$0].localizedCaseInsensitiveContains(query)
                     }
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            if rules {
+                    if indices.isEmpty {
+                        if !query.isEmpty {
+                            EmptyState(.noMatches, L10n.t("empty.search", query))
+                        } else {
+                            EmptyState(
+                                .feature(Page.rules.symbol), L10n.t("offline.emptyRules"),
+                                note: L10n.t("offline.emptyNote"))
+                        }
+                    } else {
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 12) {
                                 ForEach(indices, id: \.self) { i in
                                     HStack(alignment: .top, spacing: 12) {
                                         Text(String(i + 1)).foregroundStyle(.secondary).monospacedDigit()
@@ -214,40 +200,12 @@ struct OfflineView: View {
                                     }.padding(.vertical, 4)
                                     Hairline()
                                 }
-                            } else {
-                                ForEach(groups.indices, id: \.self) { i in
-                                    let group = groups[i]
-                                    HStack {
-                                        Text(group.name).font(InterfaceFont.groupTitle)
-                                        Text(
-                                            [
-                                                "select": L10n.t("offline.groupType.select"),
-                                                "url-test": L10n.t("offline.groupType.urlTest"),
-                                                "fallback": L10n.t("offline.groupType.fallback"),
-                                                "load-balance": L10n.t("offline.groupType.loadBalance"),
-                                            ][group.type] ?? group.type
-                                        ).font(.caption).foregroundStyle(.secondary)
-                                        if !group.providers.isEmpty {
-                                            Text(L10n.t("offline.providerPending")).font(.caption)
-                                                .foregroundStyle(Ink.sub)
-                                        }
-                                    }.padding(.top, 7)
-                                    let showAll =
-                                        query.isEmpty || group.name.localizedCaseInsensitiveContains(query)
-                                    members(
-                                        showAll
-                                            ? group.members
-                                            : group.members.filter { $0.localizedCaseInsensitiveContains(query) },
-                                        providers: showAll
-                                            ? group.providers
-                                            : group.providers.filter { $0.localizedCaseInsensitiveContains(query) })
-                                }
-                                if groups.isEmpty {
-                                    members(matchingServers, providers: matchingProviders)
-                                }
-                            }
-                        }.padding(20)
+                            }.padding(20)
+                        }
                     }
+                } else {
+                    NodeBrowser(client: client, groups: NodeGroup.preview(data), layout: $layout, offline: data)
+                        .id(client.active.selectionKey)
                 }
             }
         } else if client.previewLoading {
@@ -261,17 +219,42 @@ struct OfflineView: View {
             }
         }
     }
-    func members(_ names: [String], providers: [String]) -> some View {
-        LazyVGrid(columns: layout.columns, spacing: layout == .list ? 2 : 10) {
-            ForEach(names.indices, id: \.self) { i in
-                Label(names[i], systemImage: "circle.dotted").lineLimit(1).help(names[i])
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(layout == .list ? 8 : 12).background(
-                        layout == .list ? Color.clear : Ink.tone, in: RoundedRectangle(cornerRadius: 8))
+}
+
+struct OfflineMembers: View {
+    let names: [String]
+    let providers: [String]
+    let layout: NodeLayout
+    var query = ""
+
+    var body: some View {
+        let names = self.names.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+        let providers = self.providers.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
+        if names.isEmpty && providers.isEmpty {
+            if !query.isEmpty {
+                EmptyState(.noMatches, L10n.t("empty.search", query))
+            } else {
+                EmptyState(
+                    .feature(Page.nodes.symbol), L10n.t("offline.emptyGroups"), note: L10n.t("offline.emptyNote"))
             }
-            ForEach(providers, id: \.self) { provider in
-                Label(L10n.t("offline.providerLabel", provider), systemImage: "icloud").foregroundStyle(Ink.sub)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(layout == .list ? 8 : 12).background(
-                        layout == .list ? Color.clear : Ink.tone, in: RoundedRectangle(cornerRadius: 8))
+        } else {
+            ScrollView {
+                LazyVGrid(columns: layout.columns, spacing: layout == .list ? 2 : 10) {
+                    ForEach(names.indices, id: \.self) { i in
+                        Label(names[i], systemImage: "circle.dotted").lineLimit(1).help(names[i])
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(layout == .list ? 8 : 12)
+                            .background(
+                                layout == .list ? Color.clear : Ink.tone, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    ForEach(providers, id: \.self) { provider in
+                        Label(L10n.t("offline.providerLabel", provider), systemImage: "icloud").foregroundStyle(
+                            Ink.sub
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(layout == .list ? 8 : 12)
+                        .background(
+                            layout == .list ? Color.clear : Ink.tone, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }.padding(20)
             }
         }
     }

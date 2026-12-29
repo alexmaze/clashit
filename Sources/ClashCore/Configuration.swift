@@ -20,6 +20,9 @@ public struct Profile: Identifiable, Codable, Equatable, Sendable {
     // Old useSystemNodeDNS keys are intentionally ignored when decoding the raw source.
     public var dnsAuthorization: DNSAuthorization?
     public var revision: UUID?
+    public var template: RuleTemplate?
+    public var inheritHosts: Bool?
+    public var selectionKey: String { id.uuidString + "/" + (template?.id.uuidString ?? "full") }
     public var displayName: String {
         id == Self.local.id ? L10n.t("profile.builtIn.name") : name
     }

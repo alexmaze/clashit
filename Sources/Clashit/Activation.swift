@@ -8,12 +8,22 @@ extension Adapter {
 }
 
 extension Client {
-    func apply(_ selected: Profile, consent: DNSAuthorization?, mode desired: Mode, globalNode: String?) {
+    func apply(
+        _ selected: Profile, consent: DNSAuthorization?, mode desired: Mode, globalNode: String?,
+        replacements: [String: String] = [:], reset: Bool = false
+    ) {
         guard let id = selected.revision, !busy else { return }
+        guard (try? library.proposed(id)) == selected else {
+            report(Problem(L10n.t("error.profile.changedRetry")))
+            return
+        }
         review = nil
         job(L10n.t("activation.job.checking")) {
-            do { try await self.applyVersion(id, consent: consent, desired: desired, globalNode: globalNode) } catch
-            {
+            do {
+                try await self.applyVersion(
+                    id, consent: consent, desired: desired, globalNode: globalNode, replacements: replacements,
+                    reset: reset)
+            } catch {
                 self.page = .profiles
                 throw error
             }
@@ -43,18 +53,25 @@ extension Client {
         if let host = probeTarget.url.host { try await item.audit.checkExternalResolvers(host) }
     }
 
-    func applyVersion(_ id: UUID, consent: DNSAuthorization?, desired: Mode, globalNode: String?) async throws {
+    func applyVersion(
+        _ id: UUID, consent: DNSAuthorization?, desired: Mode, globalNode: String?,
+        replacements: [String: String] = [:], reset: Bool = false
+    ) async throws {
         let before = library
         let previous = library.current
         var p = try library.proposed(id)
-        let audit = try Configuration.audit(p, port: port, tunnel: tunnel.active)
+        let audit: ConfigurationAudit
+        do { audit = try Configuration.audit(p, port: port, tunnel: tunnel.active) } catch {
+            recordTemplateFailure(p)
+            throw error
+        }
         if audit.blocked { try audit.requireReady() }
         if audit.needsConsent {
             guard let consent, consent == audit.listener else {
                 throw Problem(L10n.t("activation.error.dnsScopeChanged"))
             }
         }
-        p.dnsAuthorization = audit.listener
+        if p.template == nil { p.dnsAuthorization = audit.listener }
         guard probeTarget.url.scheme?.lowercased() == "https" else {
             throw Problem(L10n.t("error.exit.httpsRequired"))
         }
@@ -64,7 +81,12 @@ extension Client {
         let priorProxy = proxyEnabled
         let priorProcess = launch?.process
         guard !(priorProxy && !wasRunning) else { throw Problem(L10n.t("error.proxy.restoreFirst")) }
-        try await preflight(p)
+        do { try await preflight(p) } catch {
+            if (error as? Problem)?.message == L10n.t("error.engine.validationFailed") && !audit.dynamicResources {
+                recordTemplateFailure(p)
+            }
+            throw error
+        }
         let oldMode = mode
         let selections = Dictionary(
             uniqueKeysWithValues: proxies.values.compactMap { entry -> (String, String)? in
@@ -104,8 +126,14 @@ extension Client {
             oldStopped = true
             trialProfile = p
             operation = L10n.t("activation.job.verifyingExit")
-            var preferred = p.id == previous?.id ? selections : [:]
-            if globalNode != nil && desired == .global { preferred.removeAll() }
+            var preferred =
+                wasRunning && p.selectionKey == previous?.selectionKey ? selections : library.remembered(p)
+            if library.history.contains(where: { $0.revision == id }),
+                let historical = library.evidence[id]?.selections
+            {
+                preferred = historical
+            }
+            if reset { preferred = [:] } else { preferred.merge(replacements) { _, new in new } }
             if let node = globalNode { preferred["GLOBAL"] = node }
             try await startChecked(
                 mode: desired, selections: preferred, proxyToken: token,
@@ -121,8 +149,11 @@ extension Client {
             recoveryProblem = nil
             toast(L10n.t("activation.toast.activated", p.displayName))
         } catch {
-            let cause = (error as? Problem)?.message ?? L10n.t("activation.error.exitVerifyFailed")
+            var cause = (error as? Problem)?.message ?? L10n.t("activation.error.exitVerifyFailed")
             let nodeDNSFailure = dnsFailureHost != nil
+            if nodeDNSFailure && p.template != nil && audit.dynamicResources && p.inheritHosts != true {
+                cause += " " + L10n.t("template.probeHint")
+            }
             var recovery: String?
             var status = L10n.t("activation.status.notActivated")
             if oldStopped {
@@ -174,6 +205,13 @@ extension Client {
                     : L10n.t("activation.attribution.unverified"))
             var next = library
             next.abort("\(attribution) · \(cause)", warning: recovery)
+            if let template = p.template, p.selectionKey == previous?.selectionKey,
+                template.version > (previous?.template?.version ?? 0),
+                cause == L10n.t("activation.error.nodeMissingFromGroup") || cause == L10n.t("template.validation")
+                    || (baseline && nodeDNSFailure && recovery == nil && origin.sameNetwork(.current()))
+            {
+                next.skip(template, for: p)
+            }
             do { try persist(next) } catch {
                 recoveryProblem = L10n.t("activation.error.cannotPersistRecovery")
                 throw Problem(recoveryProblem!)
@@ -224,6 +262,12 @@ extension Client {
             throw Problem(L10n.t("activation.error.coreNotReady"))
         }
         let snapshot = try OfflineProfile(active)
+        if let template = active.template {
+            guard template.groups.allSatisfy({ proxies[$0.name]?.all?.isEmpty == false }),
+                rules.count == snapshot.rules.count,
+                rules.last?.proxy == template.groups.first(where: { $0.kind == .final })?.name
+            else { throw Problem(L10n.t("template.validation")) }
+        }
         let needsProxy = !snapshot.servers.isEmpty || !snapshot.providerNames.isEmpty
         if needsProxy && mode == .direct { throw Problem(L10n.t("activation.error.directCannotVerifyProxy")) }
         var checks = ["Mihomo \(version) · \(mode.title) · 127.0.0.1:\(port)"]
@@ -241,6 +285,10 @@ extension Client {
                 throw Problem(L10n.t("activation.error.tunRoutingCheckFailed"))
             }
             checks.append(L10n.t("activation.check.tunRouting"))
+            if active.template != nil {
+                try await item.audit.checkTunnelDNS(destination: sample.host, domain: "www.gstatic.com")
+                checks.append(L10n.t("template.dnsChecked"))
+            }
             paths.append(.tun)
         }
         var tested = Set<String>()
@@ -266,7 +314,8 @@ extension Client {
                     let ordinal =
                         snapshot.servers.keys.sorted().firstIndex(of: sample.node).map { " #\($0+1)" } ?? ""
                     let route =
-                        needsProxy ? L10n.t("activation.check.proxyNode") + ordinal : L10n.t("activation.check.directProfile")
+                        needsProxy
+                        ? L10n.t("activation.check.proxyNode") + ordinal : L10n.t("activation.check.directProfile")
                     checks.append("\(path.title) · HTTPS · \(route)" + (sample.rule.map { " · " + $0 } ?? ""))
                     break
                 } catch {
@@ -276,7 +325,9 @@ extension Client {
             }
         }
         if paths.contains(.system) {
-            guard proxy.hasBackup, proxyEnabled else { throw Problem(L10n.t("activation.error.proxyOwnershipChanged")) }
+            guard proxy.hasBackup, proxyEnabled else {
+                throw Problem(L10n.t("activation.error.proxyOwnershipChanged"))
+            }
             try await TunnelVerification.assertProxy(port: port)
         }
         if paths.contains(.tun) {

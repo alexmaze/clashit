@@ -260,6 +260,13 @@ struct Inspector: View {
                     Text(L10n.t("requests.inspector.match")).foregroundStyle(.secondary)
                     Text(c.match.isEmpty ? L10n.t("requests.inspector.noRule") : c.match)
                 }
+                if let row = client.rules.first(where: { $0.type == c.rule && $0.payload == (c.rulePayload ?? "") })
+                {
+                    GridRow {
+                        Text(L10n.t("template.source")).foregroundStyle(.secondary)
+                        Text(client.ruleSource(row))
+                    }
+                }
                 GridRow {
                     Text(L10n.t("requests.inspector.source")).foregroundStyle(.secondary)
                     Text(
@@ -332,6 +339,9 @@ struct RulesPage: View {
                     TableColumn(L10n.t("rules.table.policy")) { r in
                         Text(r.proxy).foregroundStyle(r.proxy == "REJECT" ? .orange : .primary)
                     }
+                    TableColumn(L10n.t("template.source")) { row in
+                        Text(client.ruleSource(row)).lineLimit(1).help(client.ruleSource(row))
+                    }.width(min: 75, ideal: 105)
                     TableColumn(L10n.t("rules.table.hits")) { r in
                         Text(r.extra?.hitCount.map(String.init) ?? "—").monospacedDigit()
                             .help(r.extra?.hitAt ?? "")

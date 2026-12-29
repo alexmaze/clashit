@@ -271,7 +271,14 @@ struct ProviderPanel: View {
             }
             Spacer()
             if kind == .proxies { Button(L10n.t("providers.healthCheck")) { run(provider, true) } }
-            Button(L10n.t("providers.updateEllipsis")) { requested = provider }
+            if kind == .rules, let template = client.active.template {
+                Button(L10n.t("template.refresh")) {
+                    client.refreshPacks(client.library.suggested(for: client.active))
+                }.disabled(client.refreshingTemplate != nil || client.library.latestVersion(client.active) == nil)
+                    .help(template.title)
+            } else {
+                Button(L10n.t("providers.updateEllipsis")) { requested = provider }
+            }
         }.buttonStyle(LightButtonStyle()).padding(.vertical, 4)
     }
     func run(_ provider: Provider, _ health: Bool) {

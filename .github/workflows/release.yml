@@ -84,7 +84,6 @@ jobs:
       - name: Build Clashit.app
         env:
           CLASHIT_VERSION: ${{ steps.meta.outputs.version }}
-          CLASHIT_BUILD: ${{ github.run_number }}
           CLASHIT_SIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
           CLASHIT_TEAM_ID: ${{ steps.signing.outputs.team_id }}
           CLASHIT_RELEASE_REPO: ${{ github.repository }}
@@ -97,7 +96,7 @@ jobs:
       - name: Verify packaged offline startup
         env:
           CLASHIT_TEST_APP: ${{ github.workspace }}/dist/Clashit.app
-        run: swift test --filter kernelPackagedOfflineStartup
+        run: swift test --filter 'kernelPackagedOfflineStartup|templateMihomoPreflight|templateLoopbackRoutes'
 
       - name: Package zip archive
         run: |
