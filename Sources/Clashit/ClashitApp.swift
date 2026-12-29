@@ -458,7 +458,10 @@ struct Preferences: View {
         Section(L10n.t("page.requests")) {
             Toggle(
                 L10n.t("settings.processLookup.title"),
-                isOn: Binding(get: { client.alwaysFindProcess }, set: client.setAlwaysFindProcess)
+                isOn: Binding(
+                    get: { client.alwaysFindProcess },
+                    set: { client.setAlwaysFindProcess($0) }
+                )
             ).disabled(client.busy || client.review != nil)
             Text(L10n.t("settings.processLookup.note")).font(.callout).foregroundStyle(.secondary)
             if let mode = client.launch?.audit.profileProcessMode {
