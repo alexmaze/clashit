@@ -4,6 +4,19 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-31
+
+### Added
+- Manage Geo databases and rule sets in Rule Resources. Update remote rule sets individually or in batches, refresh shared templates as a group, and view the last snapshot for each profile revision while offline.
+- Choose a node from any applied profile for a single manual update. An isolated Mihomo process handles downloads even when the main core is stopped. If the node fails, switch nodes and retry the remaining items. Node selection is unavailable while Clashit TUN is active.
+- Stage verified rule sets and Geo databases for a restart now or the next normal start of the same profile revision. Clashit attempts to restore the previous files if activation fails.
+
+### Changed
+- Manual profile switches now run exit checks in the background after the core starts. An inconclusive check leaves the selected profile active for review.
+
+### Fixed
+- Cancel late rule snapshot requests when the core stops to prevent a crash during restarts.
+
 ## [0.9.2] - 2026-12-31
 
 ### Fixed
