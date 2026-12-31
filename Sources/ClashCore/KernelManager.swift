@@ -129,13 +129,13 @@ import Observation
 
     public func setAutoCheck(_ enabled: Bool) throws { try change { $0.autoCheck = enabled } }
 
-    public func checked(_ latest: KernelRelease, force: Bool, now: Date = .now) throws {
+    public func checked(_ latest: KernelRelease?, force: Bool, now: Date = .now) throws {
         try change {
             $0.lastCheckedAt = now
-            $0.lastOffered = latest.version
+            $0.lastOffered = latest?.version
         }
-        let newer = latest.version > state.current.version
-        let muted = state.mutedThrough.map { latest.version <= $0 } ?? false
+        let newer = latest.map { $0.version > state.current.version } ?? false
+        let muted = latest.map { $0.version <= (state.mutedThrough ?? state.current.version) } ?? false
         release = newer && (force || !muted) ? latest : nil
         let failedPrefix = L10n.t("kernel.notice.checkFailed", "")
         if force || (!failedPrefix.isEmpty && notice?.hasPrefix(failedPrefix) == true) {

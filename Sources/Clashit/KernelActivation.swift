@@ -15,11 +15,11 @@ extension Client {
                 kernelTask = nil
             }
             do {
-                let release = try await updater.latest()
+                let release = try await updater.latest(newerThan: kernel.state.current.version)
                 try Task.checkCancellation()
                 guard kernel.state.pending == nil else { return }
                 try kernel.checked(release, force: force, now: now)
-                if !force, kernel.release != nil {
+                if !force, let release = kernel.release {
                     toast(L10n.t("kernel.notice.availableToast", release.version.description))
                 }
             } catch {
@@ -44,12 +44,13 @@ extension Client {
                 if let known = kernel.release {
                     release = known
                 } else {
-                    release = try await updater.latest()
-                    try kernel.checked(release, force: true)
-                    guard release.version == offered else {
+                    let latest = try await updater.latest(newerThan: kernel.state.current.version)
+                    try kernel.checked(latest, force: true)
+                    guard let latest, latest.version == offered else {
                         kernel.notice = L10n.t("kernel.notice.releaseChanged")
                         return
                     }
+                    release = latest
                 }
                 let candidate = try await updater.download(release, store: kernel.store) { [weak self] fraction in
                     Task { @MainActor in

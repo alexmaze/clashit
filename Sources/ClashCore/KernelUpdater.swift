@@ -41,52 +41,22 @@ public struct KernelUpdater: Sendable {
         public static let arch = "amd64-v1"
     #endif
     private static let maxArchive = 64 * 1024 * 1024
-    private let session: URLSession
+    private let releases: GitHubReleases
 
-    public init(session: URLSession = URLSession(configuration: .ephemeral)) {
-        self.session = session
-    }
-
-    private final class Redirects: NSObject, URLSessionTaskDelegate {
-        static func allowed(_ url: URL?) -> Bool {
-            guard let url, url.scheme == "https", let host = url.host,
-                url.user == nil, url.password == nil, url.port == nil || url.port == 443
-            else { return false }
-            return [
-                "api.github.com", "github.com", "release-assets.githubusercontent.com",
-                "objects.githubusercontent.com",
-            ].contains(host)
-        }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-        ) {
-            completionHandler(Self.allowed(request.url) ? request : nil)
-        }
+    public init(session: URLSession? = nil) {
+        releases = GitHubReleases(session: session)
     }
 
     private func fetch(_ url: URL, limit: Int, progress: @Sendable (Double) -> Void) async throws -> Data {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
         request.setValue("Clashit", forHTTPHeaderField: "User-Agent")
-        let (bytes, response) = try await session.bytes(for: request, delegate: Redirects())
+        let (bytes, response) = try await releases.session.bytes(for: request, delegate: GitHubRedirects())
         defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse, Redirects.allowed(http.url) else {
+        guard let http = response as? HTTPURLResponse, GitHubRedirects.allowed(http.url) else {
             throw Problem(L10n.t("error.kernelUpdater.unsupportedSource"))
         }
         guard http.statusCode == 200 else {
-            if [403, 429].contains(http.statusCode) {
-                let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init)
-                let delay = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-                let now = Date()
-                let retry =
-                    delay.map { now.addingTimeInterval($0) } ?? reset.map { Date(timeIntervalSince1970: $0) }
-                if let retry, retry > now, retry.timeIntervalSince(now) <= 86400 {
-                    throw Problem(
-                        L10n.t("error.kernelUpdater.rateLimitedAt", L10n.date(retry, date: .omitted, time: .standard)))
-                }
-                throw Problem(L10n.t("error.kernelUpdater.rateLimited"))
-            }
+            if http.statusCode == 429 { try GitHubReleases.checkStatus(http) }
             throw Problem(L10n.t("error.kernelUpdater.httpStatus", http.statusCode))
         }
         guard http.expectedContentLength <= limit else { throw Problem(L10n.t("error.kernelUpdater.sizeLimit")) }
@@ -106,46 +76,18 @@ public struct KernelUpdater: Sendable {
         return data
     }
 
-    public func latest() async throws -> KernelRelease {
-        let url = URL(string: "https://api.github.com/repos/MetaCubeX/mihomo/releases/latest")!
-        let data = try await fetch(url, limit: 2 * 1024 * 1024) { _ in }
-        return try Self.parse(data)
-    }
-
-    static func parse(_ data: Data, arch: String = arch) throws -> KernelRelease {
-        struct Release: Decodable {
-            struct Asset: Decodable {
-                let name: String
-                enum CodingKeys: String, CodingKey {
-                    case name, size, digest
-                    case downloadURL = "browser_download_url"
-                }
-                let downloadURL: URL
-                let size: Int
-                let digest: String?
-            }
-            enum CodingKeys: String, CodingKey {
-                case draft, prerelease, assets
-                case tag = "tag_name"
-            }
-            let tag: String
-            let draft, prerelease: Bool
-            let assets: [Asset]
+    public func latest(newerThan current: KernelVersion) async throws -> KernelRelease? {
+        let page = try await releases.latestPage("MetaCubeX/mihomo")
+        guard let version = KernelVersion(page.tag), page.tag == "v\(version)" else {
+            throw Problem(L10n.t("error.kernelUpdater.invalidRelease"))
         }
-        guard let info = try? JSONDecoder().decode(Release.self, from: data), !info.draft, !info.prerelease,
-            let version = KernelVersion(info.tag), info.tag == "v\(version)"
-        else { throw Problem(L10n.t("error.kernelUpdater.invalidRelease")) }
-        let name = "mihomo-darwin-\(arch)-v\(version).gz"
-        let matches = info.assets.filter { $0.name == name }
-        guard matches.count == 1, let asset = matches.first, (1...maxArchive).contains(asset.size),
-            asset.downloadURL.absoluteString
-                == "https://github.com/MetaCubeX/mihomo/releases/download/v\(version)/\(name)",
-            let digest = asset.digest, digest.hasPrefix("sha256:"), digest.count == 71,
-            digest.dropFirst(7).allSatisfy(\.isHexDigit)
+        guard version > current else { return nil }
+        let assets = try await releases.assets(for: page)
+        guard let asset = try assets.asset(named: "mihomo-darwin-\(Self.arch)-\(page.tag).gz"),
+            let digest = asset.digest
         else { throw Problem(L10n.t("error.kernelUpdater.missingAsset")) }
-        return KernelRelease(
-            version: version, url: asset.downloadURL,
-            digest: String(digest.dropFirst(7)).lowercased(), size: asset.size)
+        let size = try await releases.size(of: asset.url, limit: Self.maxArchive)
+        return KernelRelease(version: version, url: asset.url, digest: digest, size: size)
     }
 
     static func hash(_ data: Data) -> String {

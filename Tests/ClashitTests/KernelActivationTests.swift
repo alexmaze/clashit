@@ -32,6 +32,8 @@ import Testing
     #expect(kernel.release == release)
     let reopened = KernelManager(store: kernel.store)
     #expect(reopened.offered == release.version && reopened.release == nil)
+    try reopened.checked(nil, force: true)
+    #expect(reopened.offered == nil && reopened.state.lastOffered == nil)
     try kernel.setAutoCheck(false)
     #expect(!kernel.state.due(at: .distantFuture))
     for source in [KernelState.Source.managed, .external] {
@@ -85,33 +87,38 @@ private final class OfficialArchiveReplay: URLProtocol, @unchecked Sendable {
             let archive = URL(fileURLWithPath: testArchive!)
             let data = try Data(contentsOf: archive)
             let url = request.url!
-            let response: Data
-            if url.host == "api.github.com" {
-                let lock = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-                    .deletingLastPathComponent().deletingLastPathComponent()
-                    .appendingPathComponent("Resources/Mihomo.lock.json")
-                let json = try JSONSerialization.jsonObject(with: Data(contentsOf: lock)) as? [String: Any]
-                let arch = KernelUpdater.arch == "arm64" ? "arm64" : "x86_64"
-                guard let tag = json?["tag"] as? String, let info = json?[arch] as? [String: String],
-                    let name = info["file"], let hash = info["sha256"]
-                else { throw Problem("缺少内核锁定版本。") }
-                let asset: [String: Any] = [
-                    "name": name, "digest": "sha256:" + hash, "size": data.count,
-                    "browser_download_url": "https://github.com/MetaCubeX/mihomo/releases/download/\(tag)/\(name)",
-                ]
-                response = try JSONSerialization.data(withJSONObject: [
-                    "tag_name": tag, "draft": false,
-                    "prerelease": false, "assets": [asset],
-                ])
-            } else {
+            let lock = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Resources/Mihomo.lock.json")
+            let json = try JSONSerialization.jsonObject(with: Data(contentsOf: lock)) as? [String: Any]
+            let arch = KernelUpdater.arch == "arm64" ? "arm64" : "x86_64"
+            guard url.host == "github.com", let tag = json?["tag"] as? String, let info = json?[arch] as? [String: String],
+                let name = info["file"], let hash = info["sha256"]
+            else { throw Problem("缺少内核锁定版本或请求来源不符。") }
+            let base = "/MetaCubeX/mihomo/releases"
+            let asset = "\(base)/download/\(tag)/\(name)"
+            var status = 200
+            var headers: [String: String] = [:]
+            var response = Data()
+            switch (request.httpMethod, url.path) {
+            case ("HEAD", "\(base)/latest"):
+                status = 302
+                headers["Location"] = "https://github.com\(base)/tag/\(tag)"
+            case ("GET", "\(base)/expanded_assets/\(tag)"):
+                response = Data("<ul><li><a href=\"\(asset)\">\(name)</a><span>sha256:\(hash)</span></li></ul>".utf8)
+            case ("HEAD", asset):
+                headers["Content-Length"] = String(data.count)
+            case ("GET", asset):
                 response = data
+            default:
+                throw URLError(.badURL)
             }
             client?.urlProtocol(
                 self,
                 didReceive: HTTPURLResponse(
-                    url: url, statusCode: 200,
-                    httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: response)
+                    url: url, statusCode: status,
+                    httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
+            if !response.isEmpty { client?.urlProtocol(self, didLoad: response) }
             client?.urlProtocolDidFinishLoading(self)
         } catch {
             client?.urlProtocol(self, didFailWithError: error)

@@ -4,6 +4,12 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-12-31
+
+### Fixed
+- Check for Clashit and Mihomo updates using their official GitHub release pages so a shared IP's REST API quota cannot block update checks. Each component makes one request when it is up to date. Download verification remains in place.
+- After a failed app update check, wait an hour before retrying automatically. Manual checks remain available.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added

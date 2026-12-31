@@ -122,3 +122,31 @@ extension Client {
         library = db
     }
 }
+
+private final class UnavailableReleases: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    override func stopLoading() {}
+}
+
+@MainActor @Test func appUpdateFailureDelaysOnlyAutomaticChecks() async {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [UnavailableReleases.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let state = AppUpdateState(updater: AppUpdater(session: session))
+    let now = Date()
+    state.lastCheckedAt = nil
+    state.check(force: true, now: now)
+    while state.checking { await Task.yield() }
+    #expect(state.notice != nil)
+    #expect(state.lastCheckedAt == nil)
+    #expect(!state.due(at: now.addingTimeInterval(60)))
+    #expect(state.due(at: now.addingTimeInterval(3600)) == state.autoCheck)
+    state.check(force: true, now: now.addingTimeInterval(60))
+    #expect(state.checking)
+    while state.checking { await Task.yield() }
+}

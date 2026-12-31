@@ -802,7 +802,7 @@
 "error.appUpdater.invalidRepo" = "发布仓库格式无效，请使用 owner/repo。";
 "error.appUpdater.unreachable" = "无法连接 GitHub Releases。";
 "error.appUpdater.noRelease" = "尚未找到已发布的正式版本。";
-"error.appUpdater.httpStatus" = "检查应用更新失败（HTTP %lld）。";
+"error.appUpdater.httpStatus" = "检查更新失败（HTTP %lld）。";
 "error.appUpdater.notStable" = "最新记录不是正式版发布。";
 "error.appUpdater.invalidPageURL" = "发布页链接校验未通过。";
 "error.appUpdater.noArchPackage" = "该发布未提供适用于 %@ 的安装包。";

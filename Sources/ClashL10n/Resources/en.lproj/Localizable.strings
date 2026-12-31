@@ -802,7 +802,7 @@
 "error.appUpdater.invalidRepo" = "Invalid release repository format (expected owner/repo).";
 "error.appUpdater.unreachable" = "Unable to connect to GitHub Releases.";
 "error.appUpdater.noRelease" = "No published stable release found yet.";
-"error.appUpdater.httpStatus" = "App update check failed (HTTP %lld).";
+"error.appUpdater.httpStatus" = "Update check failed (HTTP %lld).";
 "error.appUpdater.notStable" = "Latest release is not a stable release.";
 "error.appUpdater.invalidPageURL" = "Release page URL verification failed.";
 "error.appUpdater.noArchPackage" = "This release does not include a package for %@.";

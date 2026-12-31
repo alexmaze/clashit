@@ -75,6 +75,7 @@ enum TakeoverMode: String, CaseIterable {
     var confirmInstall = false
     var notice: String?
     var lastCheckedAt: Date?
+    private var nextAttempt = Date.distantPast
     private var task: Task<Void, Never>?
 
     var working: Bool { checking || progress != nil }
@@ -87,9 +88,9 @@ enum TakeoverMode: String, CaseIterable {
         self.updater = updater
         stagingRoot = directory.appendingPathComponent("AppUpdates", isDirectory: true)
         let info = Bundle.main.infoDictionary ?? [:]
-        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.10.0"
+        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.10.1"
         currentVersionString = short
-        buildNumber = (info["CFBundleVersion"] as? String) ?? "22"
+        buildNumber = (info["CFBundleVersion"] as? String) ?? "23"
         currentVersion = AppVersion(short)
         let bundledRepo = (info["ClashitReleaseRepository"] as? String) ?? ""
         repository = AppUpdater.validatedRepository(bundledRepo) ?? AppUpdater.defaultRepository
@@ -104,7 +105,7 @@ enum TakeoverMode: String, CaseIterable {
     }
 
     func due(at now: Date = .now) -> Bool {
-        guard autoCheck else { return false }
+        guard autoCheck, now >= nextAttempt else { return false }
         guard let lastCheckedAt else { return true }
         return now.timeIntervalSince(lastCheckedAt) >= 86400
     }
@@ -126,6 +127,7 @@ enum TakeoverMode: String, CaseIterable {
         guard !working else { return }
         guard force || due(at: now) else { return }
         checking = true
+        nextAttempt = now.addingTimeInterval(3600)
         if force { notice = nil }
         task?.cancel()
         task = Task {
@@ -134,7 +136,7 @@ enum TakeoverMode: String, CaseIterable {
                 task = nil
             }
             do {
-                let release = try await updater.latest(repository: repository)
+                let release = try await updater.latest(repository: repository, currentVersion: currentVersion)
                 try Task.checkCancellation()
                 lastCheckedAt = now
                 UserDefaults.standard.set(now.timeIntervalSince1970, forKey: "appLastCheckedAt")

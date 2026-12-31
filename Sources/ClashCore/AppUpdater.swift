@@ -94,36 +94,10 @@ public struct AppUpdater: Sendable {
     #endif
     private static let maxArchiveSize = 256 * 1024 * 1024
     private static let maxChecksumSize = 256 * 1024
-    private let session: URLSession
+    private let releases: GitHubReleases
 
     public init(session: URLSession? = nil) {
-        if let session {
-            self.session = session
-        } else {
-            let config = URLSessionConfiguration.ephemeral
-            config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            config.timeoutIntervalForRequest = 30
-            self.session = URLSession(configuration: config)
-        }
-    }
-
-    private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
-        static func allowed(_ url: URL?) -> Bool {
-            guard let url, url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
-                url.user == nil, url.password == nil, url.port == nil || url.port == 443
-            else { return false }
-            return [
-                "api.github.com", "github.com", "release-assets.githubusercontent.com",
-                "objects.githubusercontent.com",
-            ].contains(host)
-        }
-
-        func urlSession(
-            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-            newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-        ) {
-            completionHandler(Self.allowed(request.url) ? request : nil)
-        }
+        releases = GitHubReleases(session: session)
     }
 
     public static func validatedRepository(_ raw: String) -> String? {
@@ -163,92 +137,29 @@ public struct AppUpdater: Sendable {
         return result
     }
 
-    public func latest(repository: String = AppUpdater.defaultRepository) async throws -> AppRelease {
-        guard let repo = Self.validatedRepository(repository),
-            let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest")
-        else {
-            throw Problem(L10n.t("error.appUpdater.invalidRepo"))
+    public func latest(
+        repository: String = AppUpdater.defaultRepository, currentVersion: AppVersion? = nil
+    ) async throws -> AppRelease {
+        let page = try await releases.latestPage(repository)
+        guard let version = AppVersion(page.tag) else { throw Problem(L10n.t("error.appUpdater.notStable")) }
+        if let currentVersion, version <= currentVersion {
+            return AppRelease(version: version, tag: page.tag, pageURL: page.url, notes: "", publishedAt: nil)
         }
-        var request = URLRequest(url: url, timeoutInterval: 15)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Clashit", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request, delegate: RedirectGuard())
-        guard let http = response as? HTTPURLResponse, RedirectGuard.allowed(http.url) else {
-            throw Problem(L10n.t("error.appUpdater.unreachable"))
-        }
-        if http.statusCode == 404 {
-            throw Problem(L10n.t("error.appUpdater.noRelease"))
-        }
-        if http.statusCode == 403 || http.statusCode == 429 {
-            let reset = http.value(forHTTPHeaderField: "X-RateLimit-Reset").flatMap(TimeInterval.init)
-            let delay = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-            let now = Date()
-            let retry = delay.map { now.addingTimeInterval($0) } ?? reset.map { Date(timeIntervalSince1970: $0) }
-            if let retry, retry > now, retry.timeIntervalSince(now) <= 86400 {
-                throw Problem(
-                    L10n.t("error.kernelUpdater.rateLimitedAt", L10n.date(retry, date: .omitted, time: .standard)))
-            }
-            throw Problem(L10n.t("error.kernelUpdater.rateLimited"))
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            throw Problem(L10n.t("error.appUpdater.httpStatus", http.statusCode))
-        }
-        return try Self.parseRelease(data, repository: repo, arch: Self.arch)
-    }
 
-    static func parseRelease(_ data: Data, repository: String, arch: String = AppUpdater.arch) throws -> AppRelease {
-        struct AssetPayload: Decodable {
-            let name: String
-            let browser_download_url: String
-            let size: Int?
-            let digest: String?
+        let assets = try await releases.assets(for: page)
+        let name = "Clashit-\(page.tag)-\(Self.arch).zip"
+        let archive = try assets.asset(named: name)
+        let sums = try assets.asset(named: "SHA256SUMS.txt") ?? assets.asset(named: "SHA256SUMS")
+        guard archive != nil || sums != nil else { throw Problem(L10n.t("error.appUpdater.noArchPackage", Self.arch)) }
+        if let archive, archive.digest == nil && sums == nil {
+            throw Problem(L10n.t("error.appUpdater.missingChecksums"))
         }
-        struct Payload: Decodable {
-            let tag_name: String
-            let html_url: String
-            let body: String?
-            let draft: Bool?
-            let prerelease: Bool?
-            let published_at: String?
-            let assets: [AssetPayload]?
-        }
-        let payload = try JSONDecoder().decode(Payload.self, from: data)
-        guard payload.draft != true, payload.prerelease != true,
-            let version = AppVersion(payload.tag_name)
-        else {
-            throw Problem(L10n.t("error.appUpdater.notStable"))
-        }
-        guard let page = URL(string: payload.html_url),
-            page.scheme?.lowercased() == "https",
-            page.host?.lowercased() == "github.com",
-            page.path.lowercased().hasPrefix("/" + repository.lowercased() + "/releases")
-        else {
-            throw Problem(L10n.t("error.appUpdater.invalidPageURL"))
-        }
-        let assets = payload.assets ?? []
-        let expectedSuffix = "-\(arch).zip"
-        let matchedAsset: AppAsset? = assets.first { item in
-            let lower = item.name.lowercased()
-            return lower.hasPrefix("clashit-") && lower.hasSuffix(expectedSuffix)
-        }.flatMap { item in
-            guard let url = URL(string: item.browser_download_url), RedirectGuard.allowed(url) else { return nil }
-            let size = max(0, item.size ?? 0)
-            guard size <= maxArchiveSize else { return nil }
-            return AppAsset(name: item.name, url: url, size: size, digest: parseSHA256(item.digest))
-        }
-        let checksumsURL: URL? = assets.first { item in
-            let lower = item.name.lowercased()
-            return lower == "sha256sums.txt" || lower == "sha256sums"
-        }.flatMap { item in
-            guard let url = URL(string: item.browser_download_url), RedirectGuard.allowed(url) else { return nil }
-            return url
-        }
-        let date = payload.published_at.flatMap { ISO8601DateFormatter().date(from: $0) }
-        let summary = (payload.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = (try? await releases.notes(for: page)) ?? ""
+        try Task.checkCancellation()
         return AppRelease(
-            version: version, tag: payload.tag_name, pageURL: page,
-            notes: String(summary.prefix(600)), publishedAt: date,
-            asset: matchedAsset, checksumsURL: checksumsURL)
+            version: version, tag: page.tag, pageURL: page.url, notes: notes, publishedAt: nil,
+            asset: archive.map { AppAsset(name: name, url: $0.url, size: 0, digest: $0.digest) },
+            checksumsURL: sums?.url)
     }
 
     public func resolveDigest(for release: AppRelease) async throws -> String {
@@ -261,9 +172,9 @@ public struct AppUpdater: Sendable {
         }
         var request = URLRequest(url: checksumsURL, timeoutInterval: 20)
         request.setValue("Clashit", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request, delegate: RedirectGuard())
+        let (data, response) = try await releases.session.data(for: request, delegate: GitHubRedirects())
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-            RedirectGuard.allowed(http.url), data.count <= Self.maxChecksumSize
+            GitHubRedirects.allowed(http.url), data.count <= Self.maxChecksumSize
         else {
             throw Problem(L10n.t("error.appUpdater.checksumDownloadFailed"))
         }
@@ -315,9 +226,9 @@ public struct AppUpdater: Sendable {
     ) async throws {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
         request.setValue("Clashit", forHTTPHeaderField: "User-Agent")
-        let (stream, response) = try await session.bytes(for: request, delegate: RedirectGuard())
+        let (stream, response) = try await releases.session.bytes(for: request, delegate: GitHubRedirects())
         defer { stream.task.cancel() }
-        guard let http = response as? HTTPURLResponse, RedirectGuard.allowed(http.url),
+        guard let http = response as? HTTPURLResponse, GitHubRedirects.allowed(http.url),
             (200..<300).contains(http.statusCode)
         else {
             throw Problem(L10n.t("error.appUpdater.downloadUntrusted"))

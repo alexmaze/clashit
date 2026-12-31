@@ -412,37 +412,6 @@ func ipv6LoopbackListenerOwnedByRunningCore() async throws {
     #expect(AppUpdater.validatedRepository("https://github.com/alex/clashit") == nil)
     #expect(AppUpdater.validatedRepository("../evil") == nil)
 
-    let releaseJSON = Data(
-        """
-        {
-          "tag_name": "v0.6.0",
-          "html_url": "https://github.com/alexmaze/clashit/releases/tag/v0.6.0",
-          "body": "Release notes here",
-          "draft": false,
-          "prerelease": false,
-          "published_at": "2026-12-26T10:00:00Z",
-          "assets": [
-            {
-              "name": "Clashit-v0.6.0-arm64.zip",
-              "browser_download_url": "https://github.com/alexmaze/clashit/releases/download/v0.6.0/Clashit-v0.6.0-arm64.zip",
-              "size": 1024,
-              "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-            },
-            {
-              "name": "SHA256SUMS.txt",
-              "browser_download_url": "https://github.com/alexmaze/clashit/releases/download/v0.6.0/SHA256SUMS.txt",
-              "size": 128
-            }
-          ]
-        }
-        """.utf8)
-    let release = try AppUpdater.parseRelease(releaseJSON, repository: "alexmaze/clashit", arch: "arm64")
-    #expect(release.version == AppVersion("0.6.0"))
-    #expect(release.notes == "Release notes here")
-    #expect(release.asset?.name == "Clashit-v0.6.0-arm64.zip")
-    #expect(release.asset?.digest == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-    #expect(release.checksumsURL?.lastPathComponent == "SHA256SUMS.txt")
-
     let sums = Data(
         """
         # comment
@@ -454,28 +423,6 @@ func ipv6LoopbackListenerOwnedByRunningCore() async throws {
     #expect(parsedSums["Clashit-v0.6.0-arm64.zip"] == String(repeating: "a", count: 64))
     #expect(parsedSums["Clashit-v0.6.0-x86_64.zip"] == String(repeating: "b", count: 64))
     #expect(parsedSums["broken.zip"] == nil)
-
-    let badHostJSON = Data(
-        """
-        {
-          "tag_name": "v0.6.0",
-          "html_url": "https://evil.example/alex/clashit/releases/tag/v0.6.0",
-          "draft": false,
-          "prerelease": false
-        }
-        """.utf8)
-    #expect(throws: Problem.self) { _ = try AppUpdater.parseRelease(badHostJSON, repository: "alex/clashit") }
-
-    let prereleaseJSON = Data(
-        """
-        {
-          "tag_name": "v0.6.0",
-          "html_url": "https://github.com/alex/clashit/releases/tag/v0.6.0",
-          "draft": false,
-          "prerelease": true
-        }
-        """.utf8)
-    #expect(throws: Problem.self) { _ = try AppUpdater.parseRelease(prereleaseJSON, repository: "alex/clashit") }
 
     let parsed = SystemProxy.parseBypassList("127.0.0.1, localhost，*.local; 127.0.0.1")
     #expect(parsed == ["127.0.0.1", "localhost", "*.local"])

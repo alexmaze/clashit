@@ -16,7 +16,9 @@ CLASHIT_TEST_APP="$PWD/dist/Clashit.app" swift test --filter kernelPackagedOffli
 
 若要验证真实更新，准备已核对官方压缩包 SHA-256 的 v1.19.35 本机可执行文件，将其绝对路径传入 `CLASHIT_TEST_OLD_MIHOMO`，运行 `swift test --filter kernelLiveOfficialUpdate`。该测试会访问 GitHub、下载正式版、验证延后应用和回退，使用动态回环端口，不写系统代理、不切换 TUN。上游更新后，实际目标可能高于 1.19.36。
 
-若遇 GitHub API 限流，可在设置所述的时间后重试。已缓存锁定版本时，可同时设置 `CLASHIT_TEST_ARCHIVE` 为对应架构 .gz 的绝对路径，运行 `swift test --filter kernelReplayOfficialUpdate`。该测试用本地 URLProtocol 提供发布信息和文件，摘要取自仓库版本锁，实际解压、执行、切换和回退。它不验证实时 GitHub 可用性。
+应用和内核只从各自的 GitHub 官方发布页检查更新。每项检查先请求一次 `HEAD /releases/latest`，核对仓库和正式版标签。仅发现新版时读取文件列表，匹配架构和 SHA-256，内核还需取得精确的压缩包大小。页面不可用时报告错误，不再调用 GitHub REST API。运行 `swift test --filter releasePage` 可验证请求路径和异常发布数据。
+
+已缓存锁定版本时，可同时设置 `CLASHIT_TEST_ARCHIVE` 为对应架构 .gz 的绝对路径，运行 `swift test --filter kernelReplayOfficialUpdate`。该测试用本地 URLProtocol 提供发布信息和文件，摘要取自仓库版本锁，实际解压、执行、切换和回退。它不验证实时 GitHub 可用性。
 
 ## 打包与首次运行
 
