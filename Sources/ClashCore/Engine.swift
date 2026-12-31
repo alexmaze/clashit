@@ -155,7 +155,7 @@ public enum Engine {
 
     public struct Launch: Sendable {
         let origin: UUID
-        let revision: UUID?
+        public let revision: UUID?
         let port: Int
         let controller: Int
         let secret: String

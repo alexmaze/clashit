@@ -120,6 +120,18 @@ extension Client {
     // This is the only implicit entry point for a pending update. Internal
     // starts (profile trials, TUN, loopback tests) keep the selected binary.
     func startRequested() async throws {
+        if !running, let revision = library.current?.revision, resourceUpdates.pending[revision] != nil {
+            try await kernel.recoverInvalidDownload()
+            do { try await applyResources(revision) } catch {
+                let staging = ResourceStaging(directory: directory, revision: revision)
+                if !running, !proxyEnabled, !staging.applying {
+                    try await start()
+                }
+                guard running else { throw error }
+                report(error)
+            }
+            return
+        }
         guard kernel.managed, kernel.state.pending != nil, !hasUnselectedProfiles else {
             try await kernel.recoverInvalidDownload()
             return try await startFollowingTemplate()

@@ -183,22 +183,20 @@ struct DiagnosisPanel: View {
     }
 }
 
-struct ProviderButton: View {
+struct ProxyProviderButton: View {
     let client: Client
-    let kind: Provider.Kind
     @LocalState private var show = false
     var body: some View {
         Button(
-            kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules"),
+            L10n.t("providers.proxies"),
             systemImage: "square.stack.3d.up"
         ) { show = true }
-        .sheet(isPresented: $show) { ProviderPanel(client: client, kind: kind).themedSheet() }
+        .sheet(isPresented: $show) { ProxyProviderPanel(client: client).themedSheet() }
     }
 }
 
-struct ProviderPanel: View {
+struct ProxyProviderPanel: View {
     let client: Client
-    let kind: Provider.Kind
     @Environment(\.dismiss) private var dismiss
     @LocalState private var list = [Provider]()
     @LocalState private var requested: Provider?
@@ -226,7 +224,7 @@ struct ProviderPanel: View {
 
     private var header: some View {
         HStack {
-            Text(kind == .proxies ? L10n.t("providers.proxies") : L10n.t("providers.rules")).font(
+            Text(L10n.t("providers.proxies")).font(
                 InterfaceFont.sheetTitle)
             if loading { ProgressView().controlSize(.small) }
             Spacer()
@@ -257,7 +255,7 @@ struct ProviderPanel: View {
     }
 
     private func providerRow(_ provider: Provider) -> some View {
-        let count = provider.proxies?.count ?? provider.ruleCount ?? 0
+        let count = provider.proxies?.count ?? 0
         let vehicle = provider.vehicleType ?? L10n.t("providers.vehicleFallback")
         let healthy =
             provider.proxies.map { items in
@@ -270,15 +268,8 @@ struct ProviderPanel: View {
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            if kind == .proxies { Button(L10n.t("providers.healthCheck")) { run(provider, true) } }
-            if kind == .rules, let template = client.active.template {
-                Button(L10n.t("template.refresh")) {
-                    client.refreshPacks(client.library.suggested(for: client.active))
-                }.disabled(client.refreshingTemplate != nil || client.library.latestVersion(client.active) == nil)
-                    .help(template.title)
-            } else {
-                Button(L10n.t("providers.updateEllipsis")) { requested = provider }
-            }
+            Button(L10n.t("providers.healthCheck")) { run(provider, true) }
+            Button(L10n.t("providers.updateEllipsis")) { requested = provider }
         }.buttonStyle(LightButtonStyle()).padding(.vertical, 4)
     }
     func run(_ provider: Provider, _ health: Bool) {
@@ -301,15 +292,11 @@ struct ProviderPanel: View {
                         .requireReady()
                     try await item.checkListener()
                 }
-                try await item.api.update(kind, name: provider.name, health: health)
-                if kind == .proxies {
-                    client.resetTests()
-                    try await client.refresh(item)
-                } else {
-                    await client.updateRules(item)
-                }
+                try await item.api.update(.proxies, name: provider.name, health: health)
+                client.resetTests()
+                try await client.refresh(item)
             }
-            let fresh = try await item.api.providers(kind)
+            let fresh = try await item.api.providers(.proxies)
             guard client.launch?.process === item.process else {
                 errorText = L10n.t("providers.interrupted")
                 return

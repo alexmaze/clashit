@@ -1,5 +1,6 @@
 import ClashL10n
 import Foundation
+import os
 
 public struct Proxy: Decodable, Sendable, Identifiable, Equatable {
     public var id: String { name }
@@ -69,7 +70,7 @@ public enum Mode: String, CaseIterable, Sendable {
 public struct Controller: Sendable {
     private let base: URL
     private let secret: String
-    private let session: URLSession
+    private let session: OSAllocatedUnfairLock<URLSession?>
 
     public init(port: Int, secret: String) {
         base = URL(string: "http://127.0.0.1:\(port)")!
@@ -78,11 +79,44 @@ public struct Controller: Sendable {
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.connectionProxyDictionary = [:]
         config.timeoutIntervalForRequest = 8
-        session = URLSession(configuration: config)
+        session = OSAllocatedUnfairLock(initialState: URLSession(configuration: config))
     }
 
     public func invalidate() {
-        session.invalidateAndCancel()
+        let previous = session.withLock { value in
+            defer { value = nil }
+            return value
+        }
+        previous?.invalidateAndCancel()
+    }
+
+    // An invalidated URLSession raises an Objective-C exception on task creation.
+    // Serialize creation with shutdown across every copy of this controller.
+    private func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let pending = OSAllocatedUnfairLock<URLSessionDataTask?>(initialState: nil)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task = session.withLock { value in
+                    value?.dataTask(with: request) { data, response, error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else if let data, let response {
+                            continuation.resume(returning: (data, response))
+                        } else {
+                            continuation.resume(throwing: URLError(.badServerResponse))
+                        }
+                    }
+                }
+                guard let task else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                pending.withLock { $0 = task }
+                if Task.isCancelled { task.cancel() } else { task.resume() }
+            }
+        } onCancel: {
+            pending.withLock { $0 }?.cancel()
+        }
     }
 
     func request(_ path: String, _ method: String = "GET", body: [String: String]? = nil, timeout: TimeInterval = 8)
@@ -100,7 +134,7 @@ public struct Controller: Sendable {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await self.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             struct Failure: Decodable, Sendable { let message: String }
             throw APIError(

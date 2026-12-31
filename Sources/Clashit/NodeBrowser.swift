@@ -226,7 +226,7 @@ struct NodeBrowser: View {
     private func toolbar(_ results: NodeResults) -> some View {
         HStack(spacing: 10) {
             NodeLayoutPicker(layout: $layout).disabled(results.current == nil)
-            ProviderButton(client: client, kind: .proxies)
+            ProxyProviderButton(client: client)
             Spacer(minLength: 0)
             if results.current != nil {
                 TextSegments(label: L10n.t("proxies.sort.label"), selection: $byDelay, options: [false, true]) {

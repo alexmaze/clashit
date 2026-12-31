@@ -4,6 +4,7 @@ import SwiftUI
 
 extension Client {
     func showGeo(_ revision: UUID?) {
+        resourceTab = .geo
         geoRevision = revision
         page = .geo
     }
@@ -47,6 +48,7 @@ struct GeoPage: View {
     @LocalState private var working: Request?
     @LocalState private var referenced: Set<GeoDatabase> = []
     @LocalState private var validation: Task<Data, Error>?
+    @LocalState private var refreshID = 0
     @LocalState private var checked: Set<GeoDatabase> = []
 
     private var targets: [Target] {
@@ -79,40 +81,49 @@ struct GeoPage: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         toolbar(target).disabled(client.busy)
-                        Panel(padding: 16) {
-                            HStack(spacing: 18) {
-                                metric("geo.files", "\(files.count) / \(GeoDatabase.allCases.count)")
-                                Divider()
-                                metric("geo.storage", bytes(files.values.reduce(0) { $0 + $1.size }))
-                                Divider()
-                                metric(
-                                    "geo.lastModified",
-                                    files.values.map(\.modified).max().map { L10n.date($0) } ?? "—")
-                            }.fixedSize(horizontal: false, vertical: true)
-                        }
-                        VStack(spacing: 0) {
-                            ForEach(GeoDatabase.allCases) { database in
-                                row(database, target).disabled(client.busy)
-                                if database != GeoDatabase.allCases.last { Hairline() }
+                        ResourceUpdateStatus(client: client, revision: target.id)
+                        if client.resourceTab == .rules {
+                            RuleResourcesView(client: client, revision: target.id, refreshID: refreshID)
+                                .id(target.id)
+                        } else {
+                            Panel(padding: 16) {
+                                HStack(spacing: 18) {
+                                    metric("geo.files", "\(files.count) / \(GeoDatabase.allCases.count)")
+                                    Divider()
+                                    metric("geo.storage", bytes(files.values.reduce(0) { $0 + $1.size }))
+                                    Divider()
+                                    metric(
+                                        "geo.lastModified",
+                                        files.values.map(\.modified).max().map { L10n.date($0) } ?? "—")
+                                }.fixedSize(horizontal: false, vertical: true)
                             }
-                        }
-                        if let working {
-                            HStack {
-                                ProgressView().controlSize(.small)
-                                Text(working.title)
-                                if let validation {
-                                    Text(working.database.title)
-                                    Spacer()
-                                    Button(L10n.t("common.cancel")) { validation.cancel() }
+                            VStack(spacing: 0) {
+                                ForEach(GeoDatabase.allCases) { database in
+                                    row(database, target).disabled(client.busy)
+                                    if database != GeoDatabase.allCases.last { Hairline() }
                                 }
-                            }.foregroundStyle(Ink.sub)
-                        }
-                        Label(L10n.t(isLive(target.id) ? "geo.liveNote" : "geo.note"), systemImage: "info.circle")
+                            }
+                            if let working {
+                                HStack {
+                                    ProgressView().controlSize(.small)
+                                    Text(working.title)
+                                    if let validation {
+                                        Text(working.database.title)
+                                        Spacer()
+                                        Button(L10n.t("common.cancel")) { validation.cancel() }
+                                    }
+                                }.foregroundStyle(Ink.sub)
+                            }
+                            Label(
+                                L10n.t(isLive(target.id) ? "geo.liveNote" : "geo.note"), systemImage: "info.circle"
+                            )
                             .font(.callout).foregroundStyle(Ink.sub).fixedSize(horizontal: false, vertical: true)
+                        }
                     }.padding(20)
                 }
-                .onChange(of: target.id, initial: true) { reload() }
-                .task(id: target.id) {
+                .task(id: client.resourceTab == .geo ? target.id : nil) {
+                    guard client.resourceTab == .geo else { return }
+                    reload()
                     referenced = []
                     guard let profile = try? client.library.proposed(target.id) else { return }
                     let refs = await Task.detached {
@@ -120,12 +131,32 @@ struct GeoPage: View {
                     }.value
                     if !Task.isCancelled { referenced = refs }
                 }
-                .onChange(of: client.busy) { if !client.busy { reload(keepChecks: true) } }
+                .onChange(of: client.busy) {
+                    if !client.busy && client.resourceTab == .geo { reload(keepChecks: true) }
+                }
             } else {
                 EmptyState(.feature("globe.asia.australia"), L10n.t("geo.empty"), note: L10n.t("geo.emptyNote")) {
                     Button(L10n.t("page.profiles")) { client.page = .profiles }
                 }
             }
+        }
+        .sheet(item: Binding(get: { client.resourceUpdates.prompt }, set: { client.resourceUpdates.prompt = $0 })) {
+            item in
+            ResourceUpdateSheet(client: client, request: item).themedSheet()
+        }
+        .alert(
+            L10n.t("updateProxy.ready"),
+            isPresented: Binding(
+                get: { client.resourceUpdates.restart != nil },
+                set: { if !$0 { client.resourceUpdates.restart = nil } }),
+            presenting: client.resourceUpdates.restart
+        ) { revision in
+            Button(L10n.t("updateProxy.now")) {
+                client.job(L10n.t("updateProxy.restarting")) { try await client.applyResources(revision) }
+            }
+            Button(L10n.t("updateProxy.later"), role: .cancel) {}
+        } message: { _ in
+            Text(L10n.t("updateProxy.restartNote"))
         }
         .alert(
             request?.title ?? "", isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
@@ -142,33 +173,53 @@ struct GeoPage: View {
         }
     }
 
+    private func confirm(_ item: Request) {
+        let live: Bool
+        if case .updateRunning = item.action { live = true } else { live = false }
+        let dbs =
+            live ? GeoDatabase.allCases.filter { files[$0] != nil || referenced.contains($0) } : [item.database]
+        let message =
+            live
+            ? L10n.t("diagnostics.updateGeoConfirm") + "\n" + L10n.listJoin(dbs.map(\.title))
+            : L10n.t("geo.replaceNote", item.target.title, item.database.rawValue)
+        client.resourceUpdates.prompt = ResourceRequest(
+            revision: item.target.id, target: .geo(dbs, live: live),
+            title: item.title, message: message, standard: { perform(item) })
+    }
+
     private func isTrash(_ action: Action) -> Bool {
         if case .trash = action { return true }
         return false
     }
 
     private func toolbar(_ target: Target) -> some View {
-        HStack(spacing: 9) {
-            Label(L10n.t("geo.version"), systemImage: "doc.text").foregroundStyle(Ink.sub)
-            Picker(
-                L10n.t("page.profiles"),
-                selection: Binding(
-                    get: { target.id }, set: { client.geoRevision = $0 }
-                )
-            ) {
-                ForEach(targets) { profile in Text(profile.title).tag(profile.id) }
-            }.labelsHidden().frame(maxWidth: 270, alignment: .leading)
-            Spacer()
-            Button {
-                reload()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(LightButtonStyle()).help(L10n.t("geo.refresh")).accessibilityLabel(L10n.t("geo.refresh"))
-            if isLive(target.id) {
-                Button(L10n.t("geo.liveUpdate"), systemImage: "arrow.triangle.2.circlepath") {
-                    request = Request(target: target, database: .country, info: nil, action: .updateRunning)
-                }.buttonStyle(.borderedProminent)
+        VStack(alignment: .leading, spacing: 12) {
+            TextSegments(
+                label: L10n.t("resources.title"),
+                selection: Binding(get: { client.resourceTab }, set: { client.resourceTab = $0 }),
+                options: [.geo, .rules]
+            ) { L10n.t($0 == .geo ? "page.geo" : "template.packs") }
+            HStack(spacing: 9) {
+                Label(L10n.t("geo.version"), systemImage: "doc.text").foregroundStyle(Ink.sub)
+                Picker(
+                    L10n.t("page.profiles"),
+                    selection: Binding(get: { target.id }, set: { client.geoRevision = $0 })
+                ) {
+                    ForEach(targets) { profile in Text(profile.title).tag(profile.id) }
+                }.labelsHidden().frame(maxWidth: 270, alignment: .leading)
+                Spacer()
+                Button {
+                    if client.resourceTab == .geo { reload() } else { refreshID += 1 }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(LightButtonStyle()).help(L10n.t("resources.refresh")).accessibilityLabel(
+                    L10n.t("resources.refresh"))
+                if client.resourceTab == .geo, isLive(target.id) {
+                    Button(L10n.t("geo.liveUpdate"), systemImage: "arrow.triangle.2.circlepath") {
+                        confirm(Request(target: target, database: .country, info: nil, action: .updateRunning))
+                    }.buttonStyle(.borderedProminent)
+                }
             }
         }
     }
@@ -219,11 +270,11 @@ struct GeoPage: View {
                 Text(L10n.t("geo.missing")).font(.callout).foregroundStyle(Ink.quiet)
             }
             Button(L10n.t(info == nil ? "geo.download" : "geo.verify")) {
-                perform(action(info == nil ? .download : .check))
+                if info == nil { confirm(action(.download)) } else { perform(action(.check)) }
             }.frame(minWidth: 62).disabled(blocked)
             Menu {
                 if !locked {
-                    if info != nil { Button(L10n.t("geo.update")) { request = action(.download) } }
+                    if info != nil { Button(L10n.t("geo.update")) { confirm(action(.download)) } }
                     Button(L10n.t("geo.import")) {
                         let picker = NSOpenPanel()
                         picker.message = L10n.t("geo.choose", db.rawValue)

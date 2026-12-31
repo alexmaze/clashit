@@ -34,7 +34,16 @@ extension Client {
         let stale = library.revisions.subtracting(next.revisions)
         try store.saveLibrary(next)
         library = next
+        if !stale.isEmpty {
+            Task {
+                do { try await ruleResources.store.remove(stale) } catch {
+                    recoveryProblem = L10n.t("error.profile.staleCacheCleanup")
+                }
+            }
+        }
         for revision in stale {
+            try? ResourceStaging(directory: directory, revision: revision).discard()
+            resourceUpdates.pending[revision] = nil
             let cache = directory.appendingPathComponent("revisions").appendingPathComponent(revision.uuidString)
             if FileManager.default.fileExists(atPath: cache.path),
                 cache.resolvingSymlinksInPath().path.hasPrefix(

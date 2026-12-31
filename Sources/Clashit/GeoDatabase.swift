@@ -70,7 +70,7 @@ enum GeoDatabase: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct GeoStore: Sendable {
-    struct Info: Equatable, Sendable {
+    struct Info: Codable, Equatable, Sendable {
         let size: Int
         let modified: Date
         let fileID: UInt64

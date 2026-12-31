@@ -100,9 +100,9 @@ extension Controller {
         do { return .success(try await latency(name, test: target)) } catch { return .failure(.classify(error)) }
     }
 
-    public func providers(_ kind: Provider.Kind) async throws -> [Provider] {
+    public func providers(_ kind: Provider.Kind, timeout: TimeInterval = 8) async throws -> [Provider] {
         struct List: Decodable { let providers: [String: Provider] }
-        let data = try await request("/providers/\(kind.rawValue)")
+        let data = try await request("/providers/\(kind.rawValue)", timeout: timeout)
         return try JSONDecoder().decode(List.self, from: data).providers.values
             .filter { $0.vehicleType?.lowercased() != "compatible" }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -137,6 +137,15 @@ extension Controller {
 }
 
 public struct OfflineProfile: Sendable {
+    public struct RuleSource: Identifiable, Sendable {
+        public let id: String
+        public let type: String
+        public let format: String?
+        public let behavior: String?
+        public let cachePath: String?
+        public let packCount: Int?
+    }
+
     public struct Group: Sendable {
         public let name: String
         public let type: String
@@ -153,7 +162,8 @@ public struct OfflineProfile: Sendable {
     public let rules: [String]
     public let priorityCount: Int
     public let providerNames: [String]
-    public let ruleProviders: [String]
+    public let ruleSources: [RuleSource]
+    public var ruleProviders: [String] { ruleSources.map(\.id) }
     public let geodataMode: Bool
     public init(_ profile: Profile) throws {
         let root = try Configuration.effectiveRoot(profile)
@@ -161,7 +171,40 @@ public struct OfflineProfile: Sendable {
         let providers = root["proxy-providers"]?.mapping?.compactMap(\.key.string) ?? []
         providerNames = providers
         geodataMode = root["geodata-mode"]?.bool == true
-        ruleProviders = root["rule-providers"]?.mapping?.compactMap(\.key.string) ?? []
+        // Pending configurations may have overlapping cache paths, including proxy providers.
+        func path(_ value: Node) -> String? {
+            guard let raw = value["path"]?.string, !raw.hasPrefix("/"), !raw.hasPrefix("~"),
+                !raw.contains("\\"), !raw.contains("\0")
+            else { return nil }
+            let parts = raw.split(separator: "/").filter { $0 != "." }
+            guard let leaf = parts.last?.lowercased(), !parts.contains(".."),
+                leaf != "cache.db", !leaf.hasPrefix("runtime-")
+            else { return nil }
+            return parts.joined(separator: "/")
+        }
+        var uses = [String: Int]()
+        for section in ["proxy-providers", "rule-providers"] {
+            for (_, value) in root[Node(section)]?.mapping ?? [:] {
+                if let name = path(value) { uses[name.lowercased(), default: 0] += 1 }
+            }
+        }
+        var counts = [String: Int]()
+        for (feed, pack) in profile.template?.packs ?? [:] { counts[RuleTemplate.key(feed)] = pack.count }
+        var names = Set<String>()
+        var sources = [RuleSource]()
+        if let rules = root["rule-providers"] {
+            guard let mapping = rules.mapping else { throw Problem(L10n.t("error.yaml.invalidProviders")) }
+            for (key, value) in mapping {
+                guard let name = key.string, names.insert(name).inserted, let type = value["type"]?.string
+                else { throw Problem(L10n.t("error.yaml.invalidProviders")) }
+                let cache = path(value).flatMap { uses[$0.lowercased()] == 1 || counts[name] != nil ? $0 : nil }
+                sources.append(
+                    RuleSource(
+                        id: name, type: type, format: value["format"]?.string,
+                        behavior: value["behavior"]?.string, cachePath: cache, packCount: counts[name]))
+            }
+        }
+        ruleSources = sources
         var hosts: [String: String] = [:]
         for node in root["proxies"]?.sequence ?? [] {
             if let name = node["name"]?.string { hosts[name] = node["server"]?.string ?? "" }

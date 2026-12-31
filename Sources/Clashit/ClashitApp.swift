@@ -25,6 +25,15 @@ import SwiftUI
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let download = client.resourceUpdates.task {
+            download.cancel()
+            Task { @MainActor in
+                await download.value
+                sender.reply(toApplicationShouldTerminate: false)
+                sender.terminate(nil)
+            }
+            return .terminateLater
+        }
         client.kernelTask?.cancel()
         client.appUpdate.cancel()
         if client.installingAppUpdate {

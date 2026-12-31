@@ -8,7 +8,7 @@ extension Adapter {
 }
 
 extension Client {
-    private var currentSelections: [String: String] {
+    var currentSelections: [String: String] {
         Dictionary(
             uniqueKeysWithValues: proxies.values.compactMap { entry -> (String, String)? in
                 guard entry.type == "Selector", let current = entry.now else { return nil }

@@ -345,7 +345,9 @@ struct RulesPage: View {
                 HStack {
                     Text(L10n.t("count.rules", rows.count)).font(InterfaceFont.groupTitle)
                     Spacer()
-                    ProviderButton(client: client, kind: .rules)
+                    Button(L10n.t("providers.rules"), systemImage: "square.stack.3d.up") {
+                        client.showRuleResources()
+                    }
                     Toggle(L10n.t("rules.onlyMatched"), isOn: $hits).toggleStyle(.checkbox)
                     if !client.builtIn {
                         Button(L10n.t("rules.newRule"), systemImage: "plus") { client.ruleTarget = "" }

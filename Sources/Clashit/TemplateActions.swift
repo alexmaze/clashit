@@ -47,44 +47,50 @@ extension Client {
         refreshPacks(draft)
     }
 
-    func refreshPacks(_ draft: RuleTemplate) {
-        guard refreshingTemplate == nil, !busy else { return }
+    func refreshPacks(
+        _ draft: RuleTemplate,
+        download: @escaping @Sendable (String) async throws -> RulePack = RulePack.download
+    ) {
+        guard refreshingTemplate == nil, !busy, !draft.readOnly, library.templates.contains(draft) else { return }
         refreshingTemplate = draft.id
         Task {
             defer { refreshingTemplate = nil }
             let results = await withTaskGroup(of: (String, RulePack?).self) { group in
                 for key in draft.feeds where !draft.disabled.contains(key) {
-                    group.addTask { (key, try? await RulePack.download(key)) }
+                    group.addTask { (key, try? await download(key)) }
                 }
                 var values = [(String, RulePack?)]()
                 for await value in group { values.append(value) }
                 return values
             }
             guard !busy, library.templates.contains(draft), review == nil, ruleTarget == nil else { return }
-            var updated = draft
-            var failed = [String]()
-            for (key, pack) in results {
-                guard let pack, (try? updated.update(key, with: pack)) != nil else {
-                    failed.append(key)
-                    continue
-                }
-            }
-            do {
-                var db = library
-                if db.feedChecks == nil { db.feedChecks = [:] }
-                if db.feedFailures == nil { db.feedFailures = [:] }
-                db.feedChecks?[draft.id] = Date()
-                db.feedFailures?[draft.id] = failed.sorted()
-                try db.publish(updated)
-                // A new snapshot changes the revision and its file providers.
-                // Keep the live home intact until activation.
-                try persist(db)
-                toast(
-                    !failed.isEmpty
-                        ? L10n.t("template.invalidPack")
-                        : (updated == draft ? L10n.t("error.profile.noChangesToast") : L10n.t("template.saved")))
-            } catch { report(error) }
+            do { try savePacks(draft, results: results) } catch { report(error) }
         }
+    }
+
+    func savePacks(_ draft: RuleTemplate, results: [(String, RulePack?)]) throws {
+        guard library.templates.contains(draft), !draft.readOnly else { throw Problem(L10n.t("geo.changed")) }
+        var updated = draft
+        var failed = [String]()
+        for (key, pack) in results {
+            guard let pack, (try? updated.update(key, with: pack)) != nil else {
+                failed.append(key)
+                continue
+            }
+        }
+        var db = library
+        if db.feedChecks == nil { db.feedChecks = [:] }
+        if db.feedFailures == nil { db.feedFailures = [:] }
+        db.feedChecks?[draft.id] = Date()
+        db.feedFailures?[draft.id] = failed.sorted()
+        try db.publish(updated)
+        // A new snapshot changes the revision and its file providers.
+        // Keep the live home intact until activation.
+        try persist(db)
+        toast(
+            !failed.isEmpty
+                ? L10n.t("resources.failed", L10n.listJoin(failed.sorted()))
+                : (updated == draft ? L10n.t("error.profile.noChangesToast") : L10n.t("template.saved")))
     }
 
     func startFollowingTemplate() async throws {

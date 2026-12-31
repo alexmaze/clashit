@@ -24,7 +24,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .profiles: L10n.t("profiles.libraryTitle")
         case .tools: L10n.t("page.diagnostics")
         case .logs: L10n.t("page.logs")
-        case .geo: L10n.t("page.geo")
+        case .geo: L10n.t("resources.title")
         }
     }
     var symbol: String {
@@ -244,6 +244,10 @@ struct LogEntry: Identifiable {
             UserDefaults.standard.set(port, forKey: "port")
         }
     }
+    enum ResourceTab { case geo, rules }
+    var resourceTab: ResourceTab = .geo
+    let ruleResources: RuleResources
+    let resourceUpdates = ResourceUpdates()
     var geoRevision: UUID?
     var page: Page = .home {
         didSet {
@@ -415,6 +419,7 @@ struct LogEntry: Identifiable {
         processDefaults: UserDefaults = .standard
     ) {
         self.directory = directory
+        ruleResources = RuleResources(directory: directory)
         self.updater = updater
         self.processDefaults = processDefaults
         compactSidebar = processDefaults.bool(forKey: "compactSidebar")
@@ -434,6 +439,12 @@ struct LogEntry: Identifiable {
             history.prune()
             proxyEnabled = proxy.hasBackup
             library = try store.library()
+            for revision in library.revisions {
+                if try ResourceStaging(directory: directory, revision: revision).recover() {
+                    recoveryProblem = L10n.t("updateProxy.interrupted")
+                }
+            }
+            resourceUpdates.refreshPending(self)
             Engine.removeAbandonedRuntimeFiles(in: directory, known: library.revisions)
             if library.trial != nil {
                 var state = library
@@ -551,7 +562,7 @@ struct LogEntry: Identifiable {
     func toggle() {
         guard !busy else { return }
         if running {
-            if tunnel.active {
+            if tunnel.active || ruleResources.live?.records.isEmpty == false {
                 job(L10n.t("state.stopping")) { try await self.stopAsync() }
             } else {
                 do { try stop() } catch { report(error) }
@@ -609,6 +620,7 @@ struct LogEntry: Identifiable {
                 if !choices.isEmpty { try await synchronize(item) }
             }
             started = Date()
+            ruleResources.refresh(self)
             ledger = Ledger()
             network.core = Meter()
             if kernel.state.trial == nil { startMonitor(item) }
@@ -619,6 +631,9 @@ struct LogEntry: Identifiable {
     }
 
     func stopAsync() async throws {
+        if ruleResources.live?.records.isEmpty == false, ruleResources.updating == nil {
+            await ruleResources.refresh(self, replacing: true, timeout: 0.25)?.value
+        }
         if tunnel.active {
             await tunnel.finishRouting()
         }
@@ -641,6 +656,7 @@ struct LogEntry: Identifiable {
         probeFlow = nil
         kernelChoice = false
         resetTests()
+        ruleResources.disconnect()
         launch?.stop()
         history.flush()
         launch = nil

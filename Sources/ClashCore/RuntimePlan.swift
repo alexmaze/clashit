@@ -53,7 +53,7 @@ public struct ConfigurationAudit: Sendable {
     var mappedPeers: [String: Set<String>] = [:]
     public var externalResolvers: [String] { resolvers.map { $0.host + ":" + String($0.port) } }
     public internal(set) var nodeUsesListener = false
-    var remoteRules = Set<String>()
+    public internal(set) var remoteRules = Set<String>()
     var remoteProxies = Set<String>()
     public var dynamicResources: Bool { !remoteRules.isEmpty || !remoteProxies.isEmpty }
     public internal(set) var profileProcessMode: String?
