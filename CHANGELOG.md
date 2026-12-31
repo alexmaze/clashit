@@ -4,6 +4,11 @@ All notable changes to Clashit are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - 2026-12-31
+
+### Fixed
+- Clashit now hides its Dock icon when both the main window and Settings are closed and the option is enabled. Reopening either window restores the icon. Minimizing a window or opening the menu bar panel leaves the Dock icon unchanged.
+
 ## [0.9.1] - 2026-12-30
 
 ### Changed

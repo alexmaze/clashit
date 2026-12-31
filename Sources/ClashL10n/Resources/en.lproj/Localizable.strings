@@ -157,7 +157,7 @@
 "settings.startup.status.unknown" = "Unknown";
 "settings.startup.autoStart" = "Auto-start core and restore routing on launch";
 "settings.startup.autoStartNote" = "Restores your last mode (%@). Skipped automatically if an unrecovered proxy or pending profile review exists.";
-"settings.startup.hideDock" = "Hide Dock icon when main window is closed";
+"settings.startup.hideDock" = "Hide Dock icon when all windows are closed";
 "settings.startup.hideDockNote" = "Keep Clashit in the menu bar only. The Dock icon reappears when opening the main window or Settings.";
 
 "settings.menubar.section" = "Menu Bar";

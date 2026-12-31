@@ -41,6 +41,7 @@ struct WindowActivity: NSViewRepresentable {
             let center = NotificationCenter.default
             center.removeObserver(self)
             if let window {
+                if surface == .main { client?.mainWindow = window }
                 for name in [
                     NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification,
                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
@@ -53,6 +54,14 @@ struct WindowActivity: NSViewRepresentable {
         }
 
         @objc private func changed(_ notification: Notification) {
+            // SwiftUI may reuse the same view and window across close/reopen.
+            if surface == .main, let window = notification.object as? NSWindow {
+                if notification.name == NSWindow.willCloseNotification, client?.mainWindow === window {
+                    client?.mainWindow = nil
+                } else if notification.name == NSWindow.didBecomeKeyNotification {
+                    client?.mainWindow = window
+                }
+            }
             scheduleUpdate()
         }
 

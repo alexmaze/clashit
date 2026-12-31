@@ -85,3 +85,56 @@ import Testing
     root.rootView = content(true)
     try await checkRows(4)
 }
+
+@MainActor @Test func dockTracksWindowCloseAndReuseIndependentlyOfLiveUpdates() {
+    let app = NSApplication.shared
+    let originalPolicy = app.activationPolicy()
+    let originalSetting = UserDefaults.standard.object(forKey: "hideDockWhenClosed")
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let client = Client(directory: dir)
+    defer {
+        UserDefaults.standard.set(originalSetting, forKey: "hideDockWhenClosed")
+        app.setActivationPolicy(originalPolicy)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @MainActor func makeWindow(_ surface: WindowActivity.Surface) -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let anchor = WindowActivity.Anchor()
+        anchor.client = client
+        anchor.surface = surface
+        window.contentView = anchor
+        return window
+    }
+
+    let main = makeWindow(.main)
+    let menu = makeWindow(.menu)
+    defer { menu.close() }
+    client.hideDockWhenClosed = true
+    let center = NotificationCenter.default
+    center.post(name: NSWindow.didMiniaturizeNotification, object: main)
+    center.post(name: NSWindow.didChangeOcclusionStateNotification, object: main)
+    #expect(app.activationPolicy() == .regular)
+    main.close()
+    #expect(client.mainWindow == nil)
+    center.post(name: NSWindow.didBecomeKeyNotification, object: menu)
+    #expect(app.activationPolicy() == .accessory)
+
+    // A retained view won't attach again when SwiftUI reopens its window.
+    center.post(name: NSWindow.didBecomeKeyNotification, object: main)
+    #expect(client.mainWindow === main)
+    #expect(app.activationPolicy() == .regular)
+    let replacement = makeWindow(.main)
+    main.close()
+    #expect(client.mainWindow === replacement)
+    client.markSettingsOpened()
+    replacement.close()
+    #expect(app.activationPolicy() == .regular)
+    client.markSettingsClosed()
+    #expect(app.activationPolicy() == .accessory)
+    client.hideDockWhenClosed = false
+    #expect(app.activationPolicy() == .regular)
+}

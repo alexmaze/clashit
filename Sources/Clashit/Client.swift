@@ -152,8 +152,10 @@ struct LogEntry: Identifiable {
     let history: HistoryStore
     var canSave = true
     // A covered or minimized window is still open for Dock policy.
-    var mainWindowVisible = false {
-        didSet { applyDockVisibility() }
+    @ObservationIgnored weak var mainWindow: NSWindow? {
+        didSet {
+            if oldValue !== mainWindow { applyDockVisibility() }
+        }
     }
     // A retiring observer must not suspend a replacement window.
     private var activeWindows = [UUID: WindowActivity.Surface]()

@@ -87,9 +87,9 @@ enum TakeoverMode: String, CaseIterable {
         self.updater = updater
         stagingRoot = directory.appendingPathComponent("AppUpdates", isDirectory: true)
         let info = Bundle.main.infoDictionary ?? [:]
-        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.9.1"
+        let short = (info["CFBundleShortVersionString"] as? String) ?? "0.9.2"
         currentVersionString = short
-        buildNumber = (info["CFBundleVersion"] as? String) ?? "20"
+        buildNumber = (info["CFBundleVersion"] as? String) ?? "21"
         currentVersion = AppVersion(short)
         let bundledRepo = (info["ClashitReleaseRepository"] as? String) ?? ""
         repository = AppUpdater.validatedRepository(bundledRepo) ?? AppUpdater.defaultRepository
@@ -252,7 +252,7 @@ extension Client {
 
     func applyDockVisibility() {
         guard NSApp != nil else { return }
-        let shouldHide = hideDockWhenClosed && !mainWindowVisible && !settingsVisible
+        let shouldHide = hideDockWhenClosed && mainWindow == nil && !settingsVisible
         let desired: NSApplication.ActivationPolicy = shouldHide ? .accessory : .regular
         if NSApp.activationPolicy() != desired {
             NSApp.setActivationPolicy(desired)

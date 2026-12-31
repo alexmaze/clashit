@@ -157,7 +157,7 @@
 "settings.startup.status.unknown" = "未知状态";
 "settings.startup.autoStart" = "启动时自动拉起内核并恢复接管";
 "settings.startup.autoStartNote" = "将自动恢复上次方式（%@）。若上次异常退出留下未恢复代理或待审查配置，将自动跳过以保证安全。";
-"settings.startup.hideDock" = "关闭主窗口时隐藏 Dock 图标";
+"settings.startup.hideDock" = "所有窗口关闭时隐藏 Dock 图标";
 "settings.startup.hideDockNote" = "仅保留顶部菜单栏图标，打开主窗口或设置时自动恢复。";
 
 "settings.menubar.section" = "菜单栏";

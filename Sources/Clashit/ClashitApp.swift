@@ -560,8 +560,6 @@ struct MainView: View {
     var body: some View {
         AlpineWindow(client: client)
             .frame(minWidth: 900, minHeight: 622)
-            .onAppear { client.mainWindowVisible = true }
-            .onDisappear { client.mainWindowVisible = false }
             .dropDestination(for: URL.self) { urls, _ in
                 guard urls.count == 1, let url = urls.first, url.isFileURL, !client.busy else { return false }
                 client.importFile(url)
