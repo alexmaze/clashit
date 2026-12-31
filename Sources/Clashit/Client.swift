@@ -209,6 +209,8 @@ struct LogEntry: Identifiable {
     private var wakeGraceUntil = Date.distantPast
     var launch: Engine.Launch?
     var monitor: Task<Void, Never>?
+    var exitCheck: Task<Void, Never>?
+    var exitIssue: String?
     var probe: Task<Void, Never>?
     private var probeFlow: Loopback.Flow?
     private(set) var batch: Task<Void, Never>? {
@@ -565,11 +567,6 @@ struct LogEntry: Identifiable {
             throw Problem(L10n.t("error.profile.noSelected"))
         }
         guard !proxyEnabled else { throw Problem(L10n.t("error.profile.disableProxyFirst")) }
-        if let host = probeTarget.url.host {
-            let audit = try Configuration.audit(active, port: port, tunnel: tunnelHandle != nil)
-            try audit.requireReady()
-            try await audit.checkExternalResolvers(host)
-        }
         _ = try Engine.freePort(port)
         let item = try await prepare(active, tunnelHandle: tunnelHandle)
         launch = item
@@ -591,8 +588,8 @@ struct LogEntry: Identifiable {
                 version = try await item.start()
             }
             try await synchronize(item)
-            if trialProfile == nil, let id = active.revision, let proof = library.evidence[id],
-                let name = proof.mode, let preferred = Mode(rawValue: name)
+            if trialProfile == nil, let id = active.revision, let name = library.mode(for: id),
+                let preferred = Mode(rawValue: name)
             {
                 if mode != preferred {
                     try await item.api.changeMode(preferred)
@@ -635,6 +632,7 @@ struct LogEntry: Identifiable {
     }
 
     func forceStop() {
+        cancelExitCheck()
         tunnel.release()
         monitor?.cancel()
         monitor = nil

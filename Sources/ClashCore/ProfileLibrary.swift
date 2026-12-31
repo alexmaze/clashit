@@ -58,6 +58,7 @@ public struct Verification: Codable, Equatable, Sendable {
 /// A single encrypted commit contains the journal and all revisions it references.
 /// The running trial never changes the committed pointer.
 public struct ProfileLibrary: Codable, Equatable, Sendable {
+    // Keep the legacy archive key for applied profiles. Only evidence records successful exit checks.
     public private(set) var verified: [Profile] = []
     public private(set) var currentID: UUID?
     public private(set) var pending: [Candidate] = []
@@ -81,6 +82,21 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
     public var current: Profile? { verified.first { $0.id == currentID } }
     public init() {}
     public func full(_ id: UUID) -> Bool { pending.filter { $0.profile.id == id }.count >= 3 }
+
+    // Older archives keep these preferences in the last successful check.
+    private struct Preferences: Codable, Equatable, Sendable {
+        let mode: String
+        let selections: [String: String]
+    }
+    private var preferences: [UUID: Preferences]?
+
+    public func mode(for revision: UUID) -> String? {
+        preferences?[revision]?.mode ?? evidence[revision]?.mode
+    }
+
+    public func selections(for revision: UUID) -> [String: String]? {
+        preferences?[revision]?.selections ?? evidence[revision]?.selections
+    }
 
     public mutating func recoverSources(_ old: [Profile]) {
         for p in old {
@@ -216,12 +232,23 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
             throw Problem(L10n.t("error.profile.verificationExpired"))
         }
         evidence[id] = proof
+        if proof.mode != nil, proof.selections != nil { preferences?[id] = nil }
         warning = nil
     }
 
     public mutating func commit(_ profile: Profile, verification: Verification) throws {
-        guard let id = profile.revision, trial?.revision == id, trial?.previous == current?.revision,
-            !verification.checks.isEmpty
+        guard !verification.checks.isEmpty else { throw Problem(L10n.t("error.profile.versionMismatch")) }
+        try commit(profile, verification: verification, preferences: nil)
+    }
+
+    public mutating func commit(_ profile: Profile, mode: String, selections: [String: String]) throws {
+        try commit(profile, verification: nil, preferences: Preferences(mode: mode, selections: selections))
+    }
+
+    private mutating func commit(
+        _ profile: Profile, verification: Verification?, preferences applied: Preferences?
+    ) throws {
+        guard let id = profile.revision, trial?.revision == id, trial?.previous == current?.revision
         else { throw Problem(L10n.t("error.profile.versionMismatch")) }
         var reviewed = try proposed(id)
         reviewed.dnsAuthorization = profile.dnsAuthorization
@@ -252,11 +279,13 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
             }
         }
         rememberRules(profile)
-        if let selections = verification.selections { remember(selections, for: profile) }
+        if let selections = applied?.selections ?? verification?.selections { remember(selections, for: profile) }
         history.removeAll { $0.revision == id }
         verified.removeAll { $0.id == profile.id }
         verified.append(profile)
         currentID = profile.id
+        if applied != nil, preferences == nil { preferences = [:] }
+        preferences?[id] = applied
         evidence[id] = verification
         pending.removeAll { $0.id == id || ($0.templateUpdate == true && $0.profile.id == profile.id) }
         trial = nil
@@ -271,6 +300,7 @@ public struct ProfileLibrary: Codable, Equatable, Sendable {
         }
         let retained = Set((verified + history).compactMap(\.revision))
         evidence = evidence.filter { retained.contains($0.key) }
+        preferences = preferences?.filter { retained.contains($0.key) }
     }
 }
 
@@ -335,7 +365,7 @@ extension ProfileLibrary {
     public func remembered(_ profile: Profile) -> [String: String] {
         if let saved = choices?[profile.selectionKey] { return saved }
         let prior = (verified + history).first { $0.selectionKey == profile.selectionKey }
-        return prior?.revision.flatMap { evidence[$0]?.selections } ?? [:]
+        return prior?.revision.flatMap { selections(for: $0) } ?? [:]
     }
 
     public func configured(_ source: Profile, template: RuleTemplate?, inheritHosts: Bool) -> Profile {

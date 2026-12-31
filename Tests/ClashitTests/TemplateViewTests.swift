@@ -84,6 +84,7 @@ func verifiedTemplateActivationAndRecovery() async throws {
     client.apply(target, consent: nil, mode: .rule, globalNode: nil)
     try await finishOperation()
     #expect(client.active.template == first)
+    await client.exitCheck?.value
     #expect(client.library.evidence[revision]?.checks.contains(L10n.t("activation.check.dnsPeerMatch")) == true)
     let original = try #require(client.launch)
     var broken = first

@@ -122,6 +122,19 @@ struct Profiles: View {
                                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                                 .accessibilityLabel(L10n.t("profiles.menu.more"))
                             }
+                            if active, client.exitCheck != nil {
+                                HStack {
+                                    ProgressView().controlSize(.small)
+                                    Text(L10n.t("activation.job.verifyingExit")).foregroundStyle(.secondary)
+                                }
+                            } else if active, let reason = client.exitIssue {
+                                HStack {
+                                    Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer()
+                                    Button(L10n.t("pending.recheckExit")) { client.recheck() }
+                                }
+                            }
                             if client.library.full(profile.id) {
                                 Text(L10n.t("profiles.pendingFullWarning")).foregroundStyle(.orange)
                             }

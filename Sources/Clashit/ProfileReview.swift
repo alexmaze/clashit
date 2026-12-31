@@ -121,8 +121,8 @@ struct ProfileReview: View {
         return (!audit.needsConsent || consent) && !(mode == .global && !nodes.isEmpty && node.isEmpty)
     }
     private func load() async {
-        let prior = profile.revision.flatMap { client.library.evidence[$0] }
-        mode = (client.running ? client.mode == .global : prior?.mode == "global") ? .global : .rule
+        let priorMode = profile.revision.flatMap { client.library.mode(for: $0) }
+        mode = (client.running ? client.mode == .global : priorMode == "global") ? .global : .rule
         let previous = old
         let port = client.port
         let tun = client.tunnel.active
@@ -139,7 +139,7 @@ struct ProfileReview: View {
             let names = snapshot.servers.keys.sorted()
             let saved =
                 client.library.history.contains(where: { $0.revision == p.revision })
-                ? prior?.selections ?? [:] : client.library.remembered(p)
+                ? p.revision.flatMap { client.library.selections(for: $0) } ?? [:] : client.library.remembered(p)
             missing = [:]
             replacements = [:]
             reset = false
@@ -153,7 +153,7 @@ struct ProfileReview: View {
             nodes = names
             if p.selectionKey == client.active.selectionKey, names.contains(client.outlet.destination) {
                 node = client.outlet.destination
-            } else if let saved = client.library.remembered(p)["GLOBAL"], names.contains(saved) {
+            } else if let saved = saved["GLOBAL"], names.contains(saved) {
                 node = saved
             }
             audit = plan
@@ -284,7 +284,7 @@ struct ProfileReview: View {
                 }
                 Spacer()
                 Button(L10n.t("common.later")) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(client.running ? L10n.t("review.applyNow") : L10n.t("review.startAndVerify")) {
+                Button(client.running ? L10n.t("review.applyNow") : L10n.t("review.startAndApply")) {
                     client.apply(
                         profile, consent: consent ? audit?.listener : nil, mode: mode,
                         globalNode: mode == .global && !node.isEmpty ? node : nil, replacements: replacements,
@@ -332,13 +332,19 @@ struct ProfileReview: View {
     }
 
     @ViewBuilder private var evidence: some View {
+        let current = profile.revision == client.active.revision
+        if current, client.exitCheck != nil {
+            ProgressView(L10n.t("activation.job.verifyingExit"))
+        } else if current, let reason = client.exitIssue {
+            Label(reason, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
         if let id = profile.revision, let record = client.library.evidence[id] {
             Text(L10n.t("review.evidence.lastPassed", L10n.date(record.when))).font(InterfaceFont.groupTitle)
             if record.network != client.network.adapter.identity {
                 Text(L10n.t("review.evidence.networkChanged")).foregroundStyle(.orange)
             }
             ForEach(record.checks, id: \.self) { Text($0).textSelection(.enabled) }
-        } else {
+        } else if !current || (client.exitCheck == nil && client.exitIssue == nil) {
             EmptyState(
                 .feature("network"), L10n.t("review.evidence.noneTitle"),
                 note: L10n.t("review.evidence.noneDescription"), compact: true)

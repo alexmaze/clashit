@@ -38,8 +38,68 @@ import Testing
     #expect(restarted.library.current == nil && restarted.library.pending.count == 1)
 }
 
+private let activationCore = ProcessInfo.processInfo.environment["CLASHIT_TEST_MIHOMO"] ?? Engine.defaultPath
+
+@MainActor @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: activationCore)))
+func exitFailuresDoNotBlockReviewedProfilesOrLoseSelections() async throws {
+    let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let (store, client) = try isolatedClient(dir)
+    defer { client.forceStop() }
+    try client.kernel.select(.external, externalPath: activationCore)
+    client.probeTarget = try ProbeTarget("http://127.0.0.1:1", seconds: 1)
+    try await client.stage(Profile(name: "First", yaml: Profile.example), downloaded: false, manual: true)
+    let first = try #require(client.review)
+    client.apply(first, consent: nil, mode: .rule, globalNode: nil)
+    for _ in 0..<500 where client.busy { try await Task.sleep(for: .milliseconds(20)) }
+    await client.exitCheck?.value
+    try #require(client.running && !client.busy && client.library.current == first)
+    #expect(client.exitIssue == L10n.t("error.exit.httpsRequired"))
+    #expect(client.message == nil && client.library.evidence.isEmpty)
+
+    client.probeTarget = try ProbeTarget("https://127.0.0.1:1", seconds: 1)
+    let second = Profile(
+        name: "Second",
+        yaml: """
+            dns:
+              enable: true
+              nameserver: [system]
+              proxy-server-nameserver: [127.0.0.1:1]
+            proxies:
+              - {name: Offline, type: http, server: 127.0.0.1, port: 1}
+            rules: ["MATCH,Offline"]
+            """)
+    try await client.stage(second, downloaded: false, manual: false)
+    let id = try #require(client.library.pending.first?.id)
+    try await client.applyVersion(id, consent: nil, desired: .global, globalNode: "Offline")
+    let check = try #require(client.exitCheck)
+    let process = try #require(client.launch?.process)
+    let saved = try store.library()
+    #expect(!client.busy && saved.current?.revision == id && saved.pending.isEmpty)
+    #expect(saved.trial == nil && saved.warning == nil && saved.evidence[id] == nil)
+    await check.value
+    #expect(client.exitIssue != nil && client.exitCheck == nil && client.message == nil)
+    #expect(client.running && client.launch?.process === process && process.isRunning)
+    #expect(try store.library() == saved)
+    client.recheck()
+    await client.exitCheck?.value
+    #expect(client.exitIssue != nil && client.library == saved && client.running)
+    client.recheck()
+    let stale = try #require(client.exitCheck)
+    try client.stop()
+    await stale.value
+    #expect(client.exitIssue == nil && client.exitCheck == nil)
+
+    let restarted = Client(directory: dir, storage: store, localPort: try Engine.freePort())
+    defer { restarted.forceStop() }
+    try restarted.kernel.select(.external, externalPath: activationCore)
+    try await restarted.start()
+    #expect(restarted.active.revision == id && restarted.mode == .global)
+    #expect(restarted.proxies["GLOBAL"]?.now == "Offline")
+}
+
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["CLASHIT_NETWORK_TEST"] == "1"))
-func trialCommitRefreshAndRollback() async throws {
+func trialCommitRefreshAndManualRestore() async throws {
     let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: dir) }
     let (store, client) = try isolatedClient(dir)
@@ -76,6 +136,7 @@ func trialCommitRefreshAndRollback() async throws {
     let grant = try #require(try Configuration.audit(profile, port: client.port).listener)
     try await client.applyVersion(first, consent: grant, desired: .rule, globalNode: nil)
     #expect(client.running && client.library.current?.revision == first)
+    await client.exitCheck?.value
     #expect(client.library.evidence[first]?.checks.contains(L10n.t("activation.check.dnsPeerMatch")) == true)
     let original = try #require(client.launch)
     let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
@@ -108,19 +169,18 @@ func trialCommitRefreshAndRollback() async throws {
     try #require(recv(socket, &bytes, 2, MSG_WAITALL) == 2)
     #expect(bytes == [5, 0])
     let broken = try #require(client.library.pending.first?.id)
-    await #expect(throws: Problem.self) {
-        try await client.applyVersion(broken, consent: nil, desired: .rule, globalNode: nil)
-    }
+    try await client.applyVersion(broken, consent: nil, desired: .rule, globalNode: nil)
+    await client.exitCheck?.value
     let db = try store.library()
-    #expect(db.current?.revision == first && db.pending.first?.id == broken && db.trial == nil)
-    #expect(db.warning == nil && client.running && client.active.revision == first)
+    #expect(db.current?.revision == broken && db.history.first?.revision == first && db.trial == nil)
+    #expect(db.warning == nil && client.running && client.exitIssue != nil && db.evidence[broken] == nil)
     #expect(client.launch?.process !== original.process)
     try await client.applyVersion(first, consent: nil, desired: .global, globalNode: "Local")
     #expect(client.mode == .global && client.proxies["GLOBAL"]?.now == "Local")
     try client.stop()
     let restarted = Client(directory: dir, storage: store, localPort: try Engine.freePort())
     defer { restarted.forceStop() }
-    #expect(restarted.library.pending.count == 1 && restarted.library.current?.revision == first)
+    #expect(restarted.library.pending.isEmpty && restarted.library.current?.revision == first)
     try await restarted.start()
     try await restarted.launch?.checkListener()
     #expect(restarted.mode == .global && restarted.proxies["GLOBAL"]?.now == "Local")

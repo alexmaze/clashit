@@ -8,6 +8,14 @@ extension Adapter {
 }
 
 extension Client {
+    private var currentSelections: [String: String] {
+        Dictionary(
+            uniqueKeysWithValues: proxies.values.compactMap { entry -> (String, String)? in
+                guard entry.type == "Selector", let current = entry.now else { return nil }
+                return (entry.name, current)
+            })
+    }
+
     func apply(
         _ selected: Profile, consent: DNSAuthorization?, mode desired: Mode, globalNode: String?,
         replacements: [String: String] = [:], reset: Bool = false
@@ -52,7 +60,10 @@ extension Client {
         {
             throw Problem(L10n.t("activation.error.externalDNSFromStoppingCore"))
         }
-        if let host = probeTarget.url.host { try await item.audit.checkExternalResolvers(host) }
+        // Profile DNS reachability is checked with traffic after startup. Keep kernel preflight unchanged.
+        if executable != nil, let host = probeTarget.url.host {
+            try await item.audit.checkExternalResolvers(host)
+        }
         if executable == nil, library.pending.contains(where: { $0.id == profile.revision }) {
             await cache?.saveDownloads()
         }
@@ -60,8 +71,11 @@ extension Client {
 
     func applyVersion(
         _ id: UUID, consent: DNSAuthorization?, desired: Mode, globalNode: String?,
-        replacements: [String: String] = [:], reset: Bool = false
+        replacements: [String: String] = [:], reset: Bool = false, automaticTemplate: Bool = false
     ) async throws {
+        let previousOperation = operation
+        defer { operation = previousOperation }
+        cancelExitCheck()
         let before = library
         let previous = library.current
         var p = try library.proposed(id)
@@ -77,7 +91,7 @@ extension Client {
             }
         }
         if p.template == nil { p.dnsAuthorization = audit.listener }
-        guard probeTarget.url.scheme?.lowercased() == "https" else {
+        if automaticTemplate, probeTarget.url.scheme?.lowercased() != "https" {
             throw Problem(L10n.t("error.exit.httpsRequired"))
         }
         let origin = Adapter.current()
@@ -98,18 +112,7 @@ extension Client {
             throw error
         }
         let oldMode = mode
-        let selections = Dictionary(
-            uniqueKeysWithValues: proxies.values.compactMap { entry -> (String, String)? in
-                guard entry.type == "Selector", let current = entry.now else { return nil }
-                return (entry.name, current)
-            })
-        var baseline = false
-        if wasRunning, previous != nil, let item = launch {
-            baseline =
-                (try? await ExitProof.verify(
-                    .http, item: item, target: probeTarget, mode: oldMode,
-                    proxies: proxies, requireProxy: true)) != nil
-        }
+        let selections = currentSelections
         guard before == library, origin.sameNetwork(.current()), priorProcess === launch?.process,
             priorTunnel == tunnel.active, priorProxy == proxyEnabled, wasRunning == running
         else {
@@ -120,7 +123,7 @@ extension Client {
             .init(
                 revision: id, previous: previous?.revision, running: wasRunning, mode: oldMode.rawValue,
                 selections: selections, network: origin.identity, proxy: priorProxy, tunnel: priorTunnel,
-                exclusions: tunnel.networks, version: version, baseline: baseline))
+                exclusions: tunnel.networks, version: version, baseline: false))
         try persist(state)
         var token = tunnel.previous
         var detached = false
@@ -135,11 +138,11 @@ extension Client {
             if wasRunning { forceStop() }
             oldStopped = true
             trialProfile = p
-            operation = L10n.t("activation.job.verifyingExit")
+            operation = L10n.t("state.starting")
             var preferred =
                 wasRunning && p.selectionKey == previous?.selectionKey ? selections : library.remembered(p)
             if library.history.contains(where: { $0.revision == id }),
-                let historical = library.evidence[id]?.selections
+                let historical = library.selections(for: id)
             {
                 preferred = historical
             }
@@ -148,20 +151,32 @@ extension Client {
             try await startChecked(
                 mode: desired, selections: preferred, proxyToken: token,
                 restoreTunnel: priorTunnel, origin: origin)
-            let proof = try await verifyTraffic(origin: origin)
-            guard origin.sameNetwork(.current()), running, library.trial?.revision == id,
+            // Unattended template updates still require proof before replacing a user's selection.
+            let proof: Verification?
+            if automaticTemplate {
+                operation = L10n.t("activation.job.verifyingExit")
+                proof = try await verifyTraffic(origin: origin)
+            } else {
+                proof = nil
+            }
+            guard origin.sameNetwork(.current()), running, launch?.process.isRunning == true,
+                library.trial?.revision == id,
                 tunnel.active == priorTunnel, proxyEnabled == priorProxy
             else { throw Problem(L10n.t("activation.error.takeoverChanged")) }
             var next = library
-            try next.commit(p, verification: proof)
+            if let proof {
+                try next.commit(p, verification: proof)
+            } else {
+                try next.commit(p, mode: desired.rawValue, selections: currentSelections)
+            }
             try persist(next)
             trialProfile = nil
             recoveryProblem = nil
             toast(L10n.t("activation.toast.activated", p.displayName))
+            if !automaticTemplate { checkExit(id, origin: origin) }
         } catch {
-            var cause = (error as? Problem)?.message ?? L10n.t("activation.error.exitVerifyFailed")
-            let nodeDNSFailure = dnsFailureHost != nil
-            if nodeDNSFailure && p.template != nil && audit.dynamicResources && p.inheritHosts != true {
+            var cause = (error as? Problem)?.message ?? L10n.t("common.operationFailed")
+            if dnsFailureHost != nil && p.template != nil && audit.dynamicResources && p.inheritHosts != true {
                 cause += " " + L10n.t("template.probeHint")
             }
             var recovery: String?
@@ -189,7 +204,6 @@ extension Client {
                         try await startChecked(
                             mode: oldMode, selections: selections, proxyToken: token,
                             restoreTunnel: priorTunnel, origin: origin)
-                        _ = try await verifyTraffic(origin: origin)
                         guard proxyEnabled == priorProxy, tunnel.active == priorTunnel, mode == oldMode else {
                             throw Problem(L10n.t("activation.recovery.takeoverNotRestored"))
                         }
@@ -210,15 +224,12 @@ extension Client {
             let attribution =
                 !origin.sameNetwork(.current())
                 ? L10n.t("activation.attribution.networkChanged")
-                : (baseline && nodeDNSFailure
-                    ? L10n.t("activation.attribution.nodeDNSFailed")
-                    : L10n.t("activation.attribution.unverified"))
+                : L10n.t("activation.attribution.unverified")
             var next = library
             next.abort("\(attribution) · \(cause)", warning: recovery)
             if let template = p.template, p.selectionKey == previous?.selectionKey,
                 template.version > (previous?.template?.version ?? 0),
                 cause == L10n.t("activation.error.nodeMissingFromGroup") || cause == L10n.t("template.validation")
-                    || (baseline && nodeDNSFailure && recovery == nil && origin.sameNetwork(.current()))
             {
                 next.skip(template, for: p)
             }
@@ -256,14 +267,60 @@ extension Client {
         if !restoreTunnel { try resumeProxy(proxyToken, adapter: origin) }
     }
 
+    func cancelExitCheck() {
+        exitCheck?.cancel()
+        exitCheck = nil
+        exitIssue = nil
+    }
+
     func recheck() {
         guard running, !busy, let id = active.revision else { return }
-        job(L10n.t("activation.job.recheck")) {
-            let proof = try await self.verifyTraffic(origin: .current())
-            var db = self.library
-            try db.rechecked(id, proof: proof)
-            try self.persist(db)
-            self.toast(L10n.t("activation.toast.exitVerified"))
+        checkExit(id, origin: .current())
+    }
+
+    // The profile is already committed. A late result must never affect another
+    // launch, overwrite a newer selection, or enter activation recovery.
+    private func checkExit(_ id: UUID, origin: Adapter) {
+        cancelExitCheck()
+        guard let item = launch else { return }
+        let target = probeTarget
+        let expectedMode = mode
+        let selections = currentSelections
+        let hadProxy = proxyEnabled
+        let hadTunnel = tunnel.active
+        exitCheck = Task {
+            defer { if !Task.isCancelled { exitCheck = nil } }
+            let result: Result<Verification, Error>
+            do {
+                try Task.checkCancellation()
+                result = .success(try await verifyTraffic(origin: origin))
+            } catch {
+                result = .failure(error)
+            }
+            guard !Task.isCancelled, !busy, item.process === launch?.process, item.process.isRunning,
+                library.current?.revision == id, library.trial == nil, origin.sameNetwork(.current()),
+                probeTarget == target, mode == expectedMode, currentSelections == selections,
+                proxyEnabled == hadProxy, tunnel.active == hadTunnel
+            else { return }
+            switch result {
+            case .success(let proof):
+                do {
+                    var db = library
+                    try db.rechecked(id, proof: proof)
+                    try persist(db)
+                    toast(L10n.t("activation.toast.exitVerified"))
+                } catch { report(error) }
+            case .failure(let error):
+                var reason = (error as? Problem)?.message ?? L10n.t("activation.error.exitVerifyFailed")
+                if dnsFailureHost != nil, active.template != nil, item.audit.dynamicResources,
+                    active.inheritHosts != true
+                {
+                    reason += " " + L10n.t("template.probeHint")
+                }
+                exitIssue = reason
+                append("level=warning msg=\"\(reason)\"")
+                toast(L10n.t("activation.toast.exitUnverified"))
+            }
         }
     }
 
@@ -282,6 +339,9 @@ extension Client {
     func verifyTraffic(origin: Adapter) async throws -> Verification {
         guard let item = launch, let targetHost = probeTarget.url.host else {
             throw Problem(L10n.t("activation.error.coreNotReady"))
+        }
+        guard probeTarget.url.scheme?.lowercased() == "https" else {
+            throw Problem(L10n.t("error.exit.httpsRequired"))
         }
         let snapshot = try OfflineProfile(active)
         if let template = active.template {
@@ -372,12 +432,8 @@ extension Client {
         else {
             throw Problem(L10n.t("activation.error.changedDuringVerify"))
         }
-        let choices = proxies.values.compactMap { item -> (String, String)? in
-            guard item.type == "Selector", let current = item.now else { return nil }
-            return (item.name, current)
-        }
         return Verification(
             checks: checks, network: origin.identity, mode: mode.rawValue,
-            selections: Dictionary(uniqueKeysWithValues: choices))
+            selections: currentSelections)
     }
 }

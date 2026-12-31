@@ -159,6 +159,32 @@ private func journal(_ id: UUID, _ previous: UUID? = nil) -> Activation {
     #expect(try store.library() == after)
 }
 
+@Test func reviewedActivationKeepsSettingsSeparateFromExitEvidence() throws {
+    var db = ProfileLibrary()
+    let id = try #require(try db.stage(Profile(name: "Reviewed", yaml: Profile.example)))
+    let profile = try db.proposed(id)
+    let choices = ["GLOBAL": "Default"]
+    #expect(throws: Problem.self) { try db.commit(profile, mode: "global", selections: choices) }
+    try db.begin(journal(id))
+    var changed = profile
+    changed.yaml += "\n# changed"
+    #expect(throws: Problem.self) { try db.commit(changed, mode: "global", selections: choices) }
+    try db.commit(profile, mode: "global", selections: choices)
+    db = try ProfileLibrary.openArchive(db.archiveData())
+    #expect(db.current == profile && db.pending.isEmpty && db.trial == nil)
+    #expect(db.mode(for: id) == "global" && db.selections(for: id) == choices)
+    #expect(db.remembered(profile) == choices && db.evidence.isEmpty)
+    let proof = Verification(checks: ["HTTPS"], network: "test")
+    #expect(throws: Problem.self) { try db.rechecked(UUID(), proof: proof) }
+    try db.rechecked(id, proof: proof)
+    #expect(db.evidence[id] == proof)
+    try db.begin(journal(id, id))
+    try db.commit(profile, mode: "rule", selections: [:])
+    #expect(db.evidence[id] == nil && db.mode(for: id) == "rule")
+    db.remove(profile.id)
+    #expect(db.mode(for: id) == nil && db.selections(for: id) == nil)
+}
+
 @Test func boundedVersionsAndRevocation() throws {
     var db = ProfileLibrary()
     var sample = try authorize()

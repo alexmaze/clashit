@@ -77,7 +77,7 @@ extension Client {
                 db.feedFailures?[draft.id] = failed.sorted()
                 try db.publish(updated)
                 // A new snapshot changes the revision and its file providers.
-                // Keep the live home intact until a verified activation.
+                // Keep the live home intact until activation.
                 try persist(db)
                 toast(
                     !failed.isEmpty
@@ -97,9 +97,10 @@ extension Client {
         guard let revision = try? db.stageUpdate(target) else { return try await start() }
         try persist(db)
         let desired =
-            previous.revision.flatMap { library.evidence[$0]?.mode }.flatMap(Mode.init(rawValue:)) ?? .rule
+            previous.revision.flatMap { library.mode(for: $0) }.flatMap(Mode.init(rawValue:)) ?? .rule
         do {
-            try await applyVersion(revision, consent: nil, desired: desired, globalNode: nil)
+            try await applyVersion(
+                revision, consent: nil, desired: desired, globalNode: nil, automaticTemplate: true)
         } catch {
             if !running, library.trial == nil, active.revision == previous.revision, library.warning == nil {
                 try await start()
